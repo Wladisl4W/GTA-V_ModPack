@@ -13,7 +13,7 @@
 
 ## Данные
 
-Во время работы в `scripts/ReloaderPlugins/Plugins/Crash/Data` создаются `CrashSession-<pid>.log`, `CrashHeartbeat-<pid>.txt`, `CrashMonitor.log`, runtime-копия наблюдателя и папки отчётов/дампов. Поставляемый `CrashWatcher.exe` находится в `Plugins/Crash/Tools`. Загрузчик и модули хранят собственные журналы в своих папках.
+Во время работы в `scripts/ReloaderPluginsData/Plugins/Crash/Data` создаются `CrashSession-<pid>.log`, `CrashHeartbeat-<pid>.txt`, `CrashMonitor.log`, runtime-копия наблюдателя и папки отчётов/дампов. Поставляемый `CrashWatcher.exe` находится в `Plugins/Crash/Tools`. Загрузчик и модули хранят собственные журналы в своих папках.
 
 ## Зависимости и ограничения
 

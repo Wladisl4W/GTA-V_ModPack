@@ -29,7 +29,7 @@ namespace ModPack.Crash
                 string contextPath = Path.GetFullPath(Required(options, "context"));
                 DateTime sessionStart = DateTime.Parse(Required(options, "session-start"), CultureInfo.InvariantCulture,
                     DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal);
-                root = Path.Combine(scriptsDirectory, "ReloaderPlugins", "Plugins", "_System", "Diagnostics", "Data", "Crash");
+                root = Path.Combine(scriptsDirectory, "ReloaderPluginsData", "Plugins", "_System", "Diagnostics", "Data", "Crash");
 
                 bool ownsMutex;
                 using (var mutex = new Mutex(true, "Local\\GTA5_ModPack_CrashWatcher_" + pid, out ownsMutex))

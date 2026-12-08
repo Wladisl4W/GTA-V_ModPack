@@ -8,7 +8,7 @@ Reloader компилирует файлы Core вместе с игровыми
 
 ## Данные
 
-Общий журнал — `scripts/ReloaderPlugins/Plugins/Core/Data/Logs/PluginErrors.log`; ошибки переноса данных — `StorageMigration.log`. Библиотека `Newtonsoft.Json.dll` остаётся в корне `Plugins` как общая зависимость. Core не содержит пользовательских настроек.
+Общий журнал — `scripts/ReloaderPluginsData/Plugins/Core/Data/Logs/PluginErrors.log`; ошибки переноса данных — `StorageMigration.log`. Библиотека `Newtonsoft.Json.dll` остаётся в корне `Plugins` как общая зависимость. Core не содержит пользовательских настроек.
 
 ## Зависимости и ограничения
 

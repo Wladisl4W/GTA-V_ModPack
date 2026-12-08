@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 $scripts = [IO.Path]::GetFullPath($ScriptsDirectory)
 $backup = [IO.Path]::GetFullPath($BackupDirectory)
 $old = Join-Path $scripts 'ReloaderPlugins/Plugins/Camera/Data/Saves/Paths'
-$new = Join-Path $scripts 'ReloaderPlugins/Plugins/Camera/Data/Paths'
+$new = Join-Path $scripts 'ReloaderPluginsData/Plugins/Camera/Data/Paths'
 if (!(Test-Path -LiteralPath $old -PathType Container)) { throw "Camera paths not found: $old" }
 if (Test-Path -LiteralPath $backup) { throw "Backup directory already exists: $backup" }
 $files = @(Get-ChildItem -LiteralPath $old -File -Recurse)

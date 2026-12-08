@@ -187,7 +187,7 @@ foreach ($artifact in $(if ($Module) { @() } else { $watcherArtifacts })) {
     }
 }
 if (!$changes.Count -and !$legacyMoves.Count) { Write-Host 'Already synchronized. No reload requested.'; return }
-$logPath = Join-Path $scripts 'ReloaderPlugins\Plugins\_System\Diagnostics\Data\Loader\Logs\Reloader.log'
+$logPath = Join-Path $scripts 'ReloaderPluginsData\Plugins\_System\Diagnostics\Data\Loader\Logs\Reloader.log'
 $offset = if (Test-Path -LiteralPath $logPath) { (Get-Item -LiteralPath $logPath).Length } else { 0 }
 $lockPath = Join-Path $live '.deploy.lock'
 $deploymentLock = $null

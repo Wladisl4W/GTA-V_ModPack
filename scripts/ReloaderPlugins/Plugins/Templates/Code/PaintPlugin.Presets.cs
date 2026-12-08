@@ -38,6 +38,7 @@ namespace ModPack.Paint
             public List<ModelExclusion> DoorModels { get; set; }
             public List<ModelExclusion> PassengerModels { get; set; }
             public List<ModelExclusion> TextureModels { get; set; }
+            public List<PresetLiveryModel> LiveryModels { get; set; }
             public bool BothSame { get; set; }
             public int PaintTypeIndex { get; set; }
             public int SpeedIndex { get; set; }
@@ -45,6 +46,7 @@ namespace ModPack.Paint
             public string PlateText { get; set; }
             public bool RandomPaint { get; set; }
             public bool RandomTextures { get; set; }
+            public bool RandomLiveries { get; set; }
             public bool RandomWeather { get; set; }
             public bool RandomClouds { get; set; }
             public List<string> WeatherChoices { get; set; }
@@ -56,6 +58,13 @@ namespace ModPack.Paint
             public List<PrefabPlacement> Prefabs { get; set; }
         }
 
+        public sealed class PresetLiveryModel
+        {
+            public string Name { get; set; }
+            public int Hash { get; set; }
+            public List<int> Numbers { get; set; }
+        }
+
         private readonly string _presetsPath = ModPack.Core.PluginStorage.FilePath("RainbowPaint", "RainbowPaintPresets.json");
         private readonly List<PaintPreset> _presets = new List<PaintPreset>();
         private NativeMenu _presetsMenu, _presetDetailMenu, _presetEditMenu, _presetPaintMenu, _presetColorsMenu;
@@ -63,6 +72,10 @@ namespace ModPack.Paint
         private NativeMenu _presetClearListMenu, _clearListParent;
         private NativeMenu _presetWeatherMenu, _presetCloudMenu;
         private NativeMenu _presetPrefabsMenu, _presetPrefabDeleteMenu;
+        private NativeMenu _presetLiveryModelsMenu, _presetLiveryNumbersMenu, _presetLiveryDeleteMenu;
+        private PresetLiveryModel _editingLiveryModel;
+        private Vehicle[] _liveryPreviewVehicles;
+        private int _liveryPreviewHash, _liveryPreviewTick;
         private string _previewCloudName;
         private string _cloudBeforePreview;
         private string _lastPresetCloudName;
@@ -101,6 +114,9 @@ namespace ModPack.Paint
             _presetCloudMenu = new NativeMenu("Облака", "Варианты для случайного выбора");
             _presetPrefabsMenu = new NativeMenu("Префабы пресета", "В порядке добавления");
             _presetPrefabDeleteMenu = new NativeMenu("Удалить префаб?", "Подтверждение");
+            _presetLiveryModelsMenu = new NativeMenu("Раскраски машин", "Модели машин пресета");
+            _presetLiveryNumbersMenu = new NativeMenu("Номера раскрасок", "Отметь доступные номера");
+            _presetLiveryDeleteMenu = new NativeMenu("Удалить модель?", "Подтверждение");
             _presetDeleteMenu = new NativeMenu("Удалить пресет?", "Подтверждение");
             _presetClearListMenu = new NativeMenu("Очистить список?", "Подтверждение");
             _typingBackdrop = new ScaledRectangle(new System.Drawing.PointF(0, 0), new System.Drawing.SizeF(1280, 720));
@@ -114,7 +130,8 @@ namespace ModPack.Paint
             foreach (NativeMenu menu in new[] { _presetsMenu, _presetDetailMenu, _presetEditMenu,
                 _presetPaintMenu, _presetColorsMenu, _presetModelsMenu, _presetPassengerModelsMenu,
                 _presetTextureModelsMenu, _presetWeatherMenu, _presetCloudMenu, _presetDeleteMenu,
-                _presetClearListMenu, _presetPrefabsMenu, _presetPrefabDeleteMenu }) _pool.Add(menu);
+                _presetClearListMenu, _presetPrefabsMenu, _presetPrefabDeleteMenu,
+                _presetLiveryModelsMenu, _presetLiveryNumbersMenu, _presetLiveryDeleteMenu }) _pool.Add(menu);
             _presetDetailMenu.Closed += (s, e) => ReturnToPresetMenu(_presetsMenu);
             _presetEditMenu.Closed += (s, e) => ReturnToPresetMenu(_presetDetailMenu);
             _presetPaintMenu.Closed += (s, e) => ReturnToPresetMenu(_presetEditMenu);
@@ -135,6 +152,10 @@ namespace ModPack.Paint
             _presetDeleteMenu.Closed += (s, e) => ReturnToPresetMenu(_presetDetailMenu);
             _presetPrefabsMenu.Closed += (s, e) => ReturnToPresetMenu(_presetEditMenu);
             _presetPrefabDeleteMenu.Closed += (s, e) => ReturnToPresetMenu(_presetPrefabsMenu);
+            _presetLiveryModelsMenu.Closed += (s, e) => ReturnToPresetMenu(_presetEditMenu);
+            _presetLiveryNumbersMenu.Closed += (s, e) => ReturnToPresetMenu(_presetLiveryModelsMenu);
+            _presetLiveryDeleteMenu.Closed += (s, e) => ReturnToPresetMenu(_presetLiveryNumbersMenu);
+            _presetLiveryModelsMenu.SelectedIndexChanged += (s, e) => UpdateLiveryPreviewSelection();
             _presetClearListMenu.Closed += (s, e) =>
             {
                 if (_clearListParent != null) ReturnToPresetMenu(_clearListParent);
@@ -193,6 +214,7 @@ namespace ModPack.Paint
             preset.DoorModels = NormalizeModels(preset.DoorModels);
             preset.PassengerModels = NormalizeModels(preset.PassengerModels);
             preset.TextureModels = NormalizeModels(preset.TextureModels ?? LegacyTextureModels());
+            preset.LiveryModels = NormalizeLiveryModels(preset.LiveryModels);
             preset.WeatherChoices = NormalizeChoices(preset.WeatherChoices, WeatherOptions);
             preset.CloudChoices = NormalizeChoices(preset.CloudChoices, CloudOptions);
             preset.PaintTypeIndex = Math.Max(0, Math.Min(PaintTypeNames.Length - 1, preset.PaintTypeIndex));
@@ -209,10 +231,10 @@ namespace ModPack.Paint
             foreach (PrefabPlacement placement in placements)
             {
                 if (placement == null || result.Count >= 50 ||
-                    (placement.Kind != "Balls" && placement.Kind != "Ramp")) continue;
+                    (placement.Kind != "Balls" && placement.Kind != "BowlingBalls" && placement.Kind != "Ramp")) continue;
                 if (float.IsNaN(placement.X) || float.IsNaN(placement.Y) || float.IsNaN(placement.Z) ||
                     float.IsInfinity(placement.X) || float.IsInfinity(placement.Y) || float.IsInfinity(placement.Z)) continue;
-                if (placement.Kind == "Balls" && (placement.Spacing <= 0f || placement.Radius <= 0f)) continue;
+                if (placement.Kind != "Ramp" && (placement.Spacing <= 0f || placement.Radius <= 0f)) continue;
                 if (float.IsNaN(placement.DirectionX) || float.IsNaN(placement.DirectionY) ||
                     float.IsInfinity(placement.DirectionX) || float.IsInfinity(placement.DirectionY) ||
                     float.IsNaN(placement.Spacing) || float.IsInfinity(placement.Spacing) ||
@@ -242,6 +264,25 @@ namespace ModPack.Paint
             return result;
         }
 
+        private static List<PresetLiveryModel> NormalizeLiveryModels(List<PresetLiveryModel> models)
+        {
+            var result = new List<PresetLiveryModel>();
+            var seen = new HashSet<int>();
+            if (models == null) return result;
+            foreach (PresetLiveryModel model in models)
+            {
+                if (model == null || model.Hash == 0 || !seen.Add(model.Hash)) continue;
+                var numbers = new List<int>();
+                if (model.Numbers != null)
+                    foreach (int number in model.Numbers)
+                        if (number >= 1 && number <= 100 && !numbers.Contains(number)) numbers.Add(number);
+                numbers.Sort();
+                result.Add(new PresetLiveryModel { Name = model.Name ?? model.Hash.ToString("X8"),
+                    Hash = model.Hash, Numbers = numbers });
+            }
+            return result;
+        }
+
         private static List<string> NormalizeChoices(List<string> choices, string[] available)
         {
             if (choices == null) return new List<string>(available);
@@ -263,12 +304,14 @@ namespace ModPack.Paint
                 DoorModels = new List<ModelExclusion>(source.DoorModels),
                 PassengerModels = new List<ModelExclusion>(source.PassengerModels),
                 TextureModels = new List<ModelExclusion>(source.TextureModels),
+                LiveryModels = NormalizeLiveryModels(source.LiveryModels),
                 WeatherChoices = new List<string>(source.WeatherChoices),
                 CloudChoices = new List<string>(source.CloudChoices),
                 BothSame = source.BothSame, PaintTypeIndex = source.PaintTypeIndex,
                 SpeedIndex = source.SpeedIndex, SmokeMatches = source.SmokeMatches,
                 PlateText = source.PlateText, RandomPaint = source.RandomPaint,
-                RandomTextures = source.RandomTextures, RandomWeather = source.RandomWeather,
+                RandomTextures = source.RandomTextures, RandomLiveries = source.RandomLiveries,
+                RandomWeather = source.RandomWeather,
                 RandomClouds = source.RandomClouds, ApplyPlate = source.ApplyPlate,
                 OpenDoors = source.OpenDoors,
                 SeatMotorcyclePassengers = source.SeatMotorcyclePassengers,
@@ -296,6 +339,7 @@ namespace ModPack.Paint
                 DoorModels = new List<ModelExclusion>(),
                 PassengerModels = new List<ModelExclusion>(),
                 TextureModels = LegacyTextureModels(),
+                LiveryModels = new List<PresetLiveryModel>(),
                 WeatherChoices = new List<string>(WeatherOptions),
                 CloudChoices = new List<string>(CloudOptions),
                 BothSame = true, PaintTypeIndex = 0, SpeedIndex = 1,
@@ -455,6 +499,9 @@ namespace ModPack.Paint
                 RefreshPresetPaintMenu();
                 ShowMenu(_presetEditMenu, _presetPaintMenu);
             });
+            AddPresetToggle("Случайные раскраски машин", _draftPreset.RandomLiveries,
+                value => _draftPreset.RandomLiveries = value);
+            AddEditorLink("~b~  Модели и номера раскрасок", OpenPresetLiveryModels);
             AddPresetToggle("Случайные текстуры объектов", _draftPreset.RandomTextures,
                 value => _draftPreset.RandomTextures = value);
             AddEditorLink("~b~  Модели объектов для текстур", OpenPresetTextureModels);
@@ -554,7 +601,8 @@ namespace ModPack.Paint
             {
                 int index = i;
                 PrefabPlacement placement = _draftPreset.Prefabs[i];
-                string name = placement.Kind == "Ramp" ? "Горка" : "Стенка мячиков";
+                string name = placement.Kind == "Ramp" ? "Горка" :
+                    placement.Kind == "BowlingBalls" ? "Стенка боулинговых мячей" : "Стенка мячиков";
                 var item = new NativeItem((i + 1) + ". " + name,
                     "X: " + placement.X.ToString("F1") + "  Y: " + placement.Y.ToString("F1") +
                     "  Z: " + placement.Z.ToString("F1"));
@@ -730,6 +778,136 @@ namespace ModPack.Paint
                 _presetModelsMenu.Add(remove);
             }
             AddClearPresetList(_presetModelsMenu, list, RefreshPresetModels);
+        }
+
+        private void OpenPresetLiveryModels()
+        {
+            RefreshPresetLiveryModels();
+            ShowMenu(_presetEditMenu, _presetLiveryModelsMenu);
+            UpdateLiveryPreviewSelection();
+        }
+
+        private void RefreshPresetLiveryModels()
+        {
+            _presetLiveryModelsMenu.Clear();
+            var add = new NativeItem("Добавить модель под прицелом",
+                "Наведи камеру Object Spooner на машину и нажми Enter");
+            add.Activated += (s, e) =>
+            {
+                try
+                {
+                    Vehicle vehicle = IsSpoonerModeActive() ? GetVehiclePlayerIsLookingAt() : null;
+                    if (vehicle == null || !vehicle.Exists())
+                    {
+                        GTA.UI.Screen.ShowSubtitle("~y~Наведи камеру Spooner на машину.", 3000);
+                        return;
+                    }
+                    int hash = vehicle.Model.Hash;
+                    PresetLiveryModel model = _draftPreset.LiveryModels.Find(item => item.Hash == hash);
+                    if (model == null)
+                    {
+                        model = new PresetLiveryModel { Name = GetVehicleName(vehicle), Hash = hash,
+                            Numbers = new List<int>() };
+                        _draftPreset.LiveryModels.Add(model);
+                        if (!CommitPresetEdit()) { _draftPreset.LiveryModels.Remove(model); return; }
+                        RefreshPresetLiveryModels();
+                    }
+                    else GTA.UI.Screen.ShowSubtitle("~y~Эта модель уже в списке.", 2500);
+                }
+                catch (Exception ex) { PluginLog.Error("RainbowPaint: AddPresetLiveryModel", ex); }
+            };
+            _presetLiveryModelsMenu.Add(add);
+            foreach (PresetLiveryModel model in _draftPreset.LiveryModels)
+            {
+                PresetLiveryModel selected = model;
+                var item = new NativeItem("~b~" + model.Name, "Настроить номера раскрасок для всей модели");
+                item.Activated += (s, e) =>
+                {
+                    _editingLiveryModel = selected;
+                    RefreshPresetLiveryNumbers();
+                    ShowMenu(_presetLiveryModelsMenu, _presetLiveryNumbersMenu);
+                };
+                _presetLiveryModelsMenu.Add(item);
+            }
+            UpdateLiveryPreviewSelection();
+        }
+
+        private void RefreshPresetLiveryNumbers()
+        {
+            PresetLiveryModel model = _editingLiveryModel;
+            _presetLiveryNumbersMenu.Name = model.Name;
+            _presetLiveryNumbersMenu.Clear();
+            var remove = new NativeItem("~r~Удалить модель", "Удалить машину из списка пресета");
+            remove.Activated += (s, e) =>
+            {
+                _presetLiveryDeleteMenu.Clear();
+                var no = new NativeItem("Нет", "Вернуться к раскраскам");
+                no.Activated += (sender, args) => ShowMenu(_presetLiveryDeleteMenu, _presetLiveryNumbersMenu);
+                _presetLiveryDeleteMenu.Add(no);
+                var yes = new NativeItem("~r~Да, удалить", "Удалить всю модель и её номера");
+                yes.Activated += (sender, args) =>
+                {
+                    _draftPreset.LiveryModels.Remove(model);
+                    if (!CommitPresetEdit()) _draftPreset.LiveryModels.Add(model);
+                    _editingLiveryModel = null;
+                    RefreshPresetLiveryModels();
+                    ShowMenu(_presetLiveryDeleteMenu, _presetLiveryModelsMenu);
+                };
+                _presetLiveryDeleteMenu.Add(yes);
+                _presetLiveryDeleteMenu.SelectedIndex = 0;
+                ShowMenu(_presetLiveryNumbersMenu, _presetLiveryDeleteMenu);
+            };
+            _presetLiveryNumbersMenu.Add(remove);
+            for (int n = 1; n <= 100; n++)
+            {
+                int number = n;
+                var item = new NativeCheckboxItem("Раскраска " + number,
+                    "Номер Menyoo " + number + " (игровой слот " + (number - 1) + ")",
+                    model.Numbers.Contains(number));
+                item.CheckboxChanged += (s, e) =>
+                {
+                    if (item.Checked) { if (!model.Numbers.Contains(number)) model.Numbers.Add(number); }
+                    else model.Numbers.Remove(number);
+                    model.Numbers.Sort();
+                    CommitPresetEdit();
+                };
+                _presetLiveryNumbersMenu.Add(item);
+            }
+        }
+
+        private void UpdateLiveryPreviewSelection()
+        {
+            _liveryPreviewHash = 0;
+            _liveryPreviewVehicles = null;
+            if (_draftPreset == null || _presetLiveryModelsMenu == null || !_presetLiveryModelsMenu.Visible) return;
+            int index = _presetLiveryModelsMenu.SelectedIndex - 1;
+            if (index < 0 || index >= _draftPreset.LiveryModels.Count) return;
+            _liveryPreviewHash = _draftPreset.LiveryModels[index].Hash;
+            _liveryPreviewTick = 0;
+        }
+
+        private void DrawPresetLiveryMarkers()
+        {
+            if (_liveryPreviewHash == 0 || !_presetLiveryModelsMenu.Visible || !IsSpoonerModeActive()) return;
+            try
+            {
+                int tick = Game.GameTime;
+                if (_liveryPreviewVehicles == null || unchecked((uint)(tick - _liveryPreviewTick)) >= 1000u)
+                {
+                    _liveryPreviewVehicles = World.GetAllVehicles() ?? new Vehicle[0];
+                    _liveryPreviewTick = tick;
+                }
+                foreach (Vehicle vehicle in _liveryPreviewVehicles)
+                {
+                    if (vehicle == null || !vehicle.Exists() || vehicle.Model.Hash != _liveryPreviewHash) continue;
+                    var size = vehicle.Model.Dimensions;
+                    GTA.Math.Vector3 position = vehicle.GetOffsetPosition(new GTA.Math.Vector3(0f, 0f,
+                        (size.Item2.Z - size.Item1.Z) / 2f + 0.8f));
+                    World.DrawMarker(MarkerType.Arrow, position, GTA.Math.Vector3.Zero, GTA.Math.Vector3.Zero,
+                        new GTA.Math.Vector3(0.35f, 0.35f, 0.35f), Color.FromArgb(220, 0, 180, 255));
+                }
+            }
+            catch (Exception ex) { PluginLog.Error("RainbowPaint: DrawPresetLiveryMarkers", ex); }
         }
 
         private void OpenPresetPassengerModels()
@@ -1101,7 +1279,8 @@ namespace ModPack.Paint
                 _presetEditMenu.Visible || _presetPaintMenu.Visible || _presetColorsMenu.Visible || _presetModelsMenu.Visible ||
                 _presetPassengerModelsMenu.Visible || _presetTextureModelsMenu.Visible ||
                 _presetWeatherMenu.Visible || _presetCloudMenu.Visible || _presetDeleteMenu.Visible ||
-                _presetClearListMenu.Visible || _presetPrefabsMenu.Visible || _presetPrefabDeleteMenu.Visible);
+                _presetClearListMenu.Visible || _presetPrefabsMenu.Visible || _presetPrefabDeleteMenu.Visible ||
+                _presetLiveryModelsMenu.Visible || _presetLiveryNumbersMenu.Visible || _presetLiveryDeleteMenu.Visible);
         }
 
         private void ReturnToPresetMenu(NativeMenu parent)
@@ -1114,7 +1293,12 @@ namespace ModPack.Paint
         {
             if (_presetsMenu == null) return;
             _presetMenuDismissed = true;
+            _liveryPreviewHash = 0;
+            _liveryPreviewVehicles = null;
             RestoreCloudPreview();
+            _presetLiveryDeleteMenu.Visible = false;
+            _presetLiveryNumbersMenu.Visible = false;
+            _presetLiveryModelsMenu.Visible = false;
             _presetClearListMenu.Visible = false;
             _presetPrefabDeleteMenu.Visible = false;
             _presetPrefabsMenu.Visible = false;
@@ -1132,7 +1316,7 @@ namespace ModPack.Paint
             _presetsMenu.Visible = false;
         }
 
-        private enum PresetStage { Paint, TexturesStart, TexturesWait, Environment,
+        private enum PresetStage { Paint, LiveriesStart, LiveriesWait, TexturesStart, TexturesWait, Environment,
             PlateStart, PlateWait,
             DoorsStart, DoorsWait, PassengersStart, PassengersWait, Done }
         private PresetStage _presetStage;
@@ -1144,12 +1328,23 @@ namespace ModPack.Paint
         private int _presetPaintIndex, _presetPaintedCount, _presetSkippedCount;
         private int _presetPassengerSeatedCount;
         private bool _presetPassengerJobStarted;
+        private List<Vehicle> _presetLiveryTargets;
+        private readonly List<LiveryAssignment> _presetLiveryAssignments = new List<LiveryAssignment>();
+        private readonly Dictionary<int, int> _presetLiveryGroups = new Dictionary<int, int>();
+        private int _presetLiveryIndex, _presetLiveryCount;
+
+        private struct LiveryAssignment
+        {
+            public GTA.Math.Vector3 Position;
+            public int Number;
+            public int GroupId;
+        }
 
         private void StartPresetRun(PaintPreset selected)
         {
             if (_presetRun != null || _swapJob != null || _textureVariationProps != null ||
                 _plateVehicles != null || _pendingPlateText != null || _doorVehicles != null ||
-                _motorcyclePassengerVehicles != null)
+                _motorcyclePassengerVehicles != null || _presetLiveryTargets != null)
             {
                 GTA.UI.Screen.ShowSubtitle("~y~Дождись завершения текущего действия.", 3000);
                 return;
@@ -1165,6 +1360,10 @@ namespace ModPack.Paint
             _presetPaintIndex = _presetPaintedCount = _presetSkippedCount = 0;
             _presetPassengerSeatedCount = 0;
             _presetPassengerJobStarted = false;
+            _presetLiveryTargets = null;
+            _presetLiveryIndex = _presetLiveryCount = 0;
+            _presetLiveryAssignments.Clear();
+            _presetLiveryGroups.Clear();
             CloseMenus();
             CrashDiagnostics.Event("RainbowPaint", "Preset started: " + _presetRun.Name);
             GTA.UI.Screen.ShowSubtitle("~b~Применяется пресет: " + _presetRun.Name, 3000);
@@ -1178,9 +1377,18 @@ namespace ModPack.Paint
                 switch (_presetStage)
                 {
                     case PresetStage.Paint:
-                        if (!_presetRun.RandomPaint) { _presetStage = PresetStage.TexturesStart; break; }
+                        if (!_presetRun.RandomPaint) { _presetStage = PresetStage.LiveriesStart; break; }
                         if (_presetPaintTargets == null) BeginPresetPaint();
                         if (_presetPaintTargets != null) UpdatePresetPaint();
+                        break;
+                    case PresetStage.LiveriesStart:
+                        if (_presetRun.RandomLiveries && _presetRun.LiveryModels.Count > 0)
+                            BeginPresetLiveries();
+                        _presetStage = PresetStage.LiveriesWait;
+                        break;
+                    case PresetStage.LiveriesWait:
+                        if (_presetLiveryTargets != null) UpdatePresetLiveries();
+                        else _presetStage = PresetStage.TexturesStart;
                         break;
                     case PresetStage.TexturesStart:
                         if (_presetRun.RandomTextures) RandomizeObjectTextureVariations(_presetRun.TextureModels);
@@ -1228,14 +1436,16 @@ namespace ModPack.Paint
                         break;
                     case PresetStage.Done:
                         CrashDiagnostics.Event("RainbowPaint", "Preset finished: " + _presetRun.Name +
-                            "; painted=" + _presetPaintedCount + "; passengers=" +
+                            "; painted=" + _presetPaintedCount + "; liveries=" + _presetLiveryCount + "; passengers=" +
                             _presetPassengerSeatedCount);
                         GTA.UI.Screen.ShowSubtitle("~g~Пресет применён: " + _presetRun.Name +
                             ". Покрашено машин: " + _presetPaintedCount +
+                            "; раскрасок: " + _presetLiveryCount +
                             "; пассажиров посажено: " +
                             _presetPassengerSeatedCount + ".", 5000);
                         _presetRun = null;
                         _presetPaintTargets = null;
+                        _presetLiveryTargets = null;
                         break;
                 }
             }
@@ -1245,6 +1455,9 @@ namespace ModPack.Paint
                 _presetPaintContext = null;
                 _presetRun = null;
                 _presetPaintTargets = null;
+                _presetLiveryTargets = null;
+                _presetLiveryAssignments.Clear();
+                _presetLiveryGroups.Clear();
                 GTA.UI.Screen.ShowSubtitle("~r~Пресет прерван ошибкой. Проверь журнал.", 4000);
             }
         }
@@ -1291,6 +1504,120 @@ namespace ModPack.Paint
                     }
                 }
             }
+        }
+
+        private void BeginPresetLiveries()
+        {
+            _presetLiveryTargets = new List<Vehicle>();
+            foreach (Vehicle vehicle in World.GetAllVehicles() ?? new Vehicle[0])
+            {
+                try
+                {
+                    if (vehicle != null && vehicle.Exists() &&
+                        _presetRun.LiveryModels.Exists(model => model.Hash == vehicle.Model.Hash && model.Numbers.Count > 0))
+                        _presetLiveryTargets.Add(vehicle);
+                }
+                catch (Exception ex) { PluginLog.Error("RainbowPaint: InspectPresetLiveryVehicle", ex); }
+            }
+            _presetLiveryTargets.Sort((a, b) =>
+            {
+                int x = a.Position.X.CompareTo(b.Position.X);
+                return x != 0 ? x : a.Position.Y.CompareTo(b.Position.Y);
+            });
+            _presetLiveryGroups.Clear();
+            int groupId = 0;
+            foreach (Vehicle first in _presetLiveryTargets)
+            {
+                if (_presetLiveryGroups.ContainsKey(first.Handle)) continue;
+                groupId++;
+                _presetLiveryGroups[first.Handle] = groupId;
+                var pending = new Queue<Vehicle>();
+                pending.Enqueue(first);
+                while (pending.Count > 0)
+                {
+                    Vehicle current = pending.Dequeue();
+                    foreach (Vehicle candidate in _presetLiveryTargets)
+                    {
+                        if (_presetLiveryGroups.ContainsKey(candidate.Handle) ||
+                            candidate.Model.Hash != first.Model.Hash ||
+                            (candidate.Position - current.Position).Length() > 24f) continue;
+                        _presetLiveryGroups[candidate.Handle] = groupId;
+                        pending.Enqueue(candidate);
+                    }
+                }
+            }
+            _presetLiveryIndex = _presetLiveryCount = 0;
+            _presetLiveryAssignments.Clear();
+        }
+
+        private void UpdatePresetLiveries()
+        {
+            int end = Math.Min(_presetLiveryIndex + 12, _presetLiveryTargets.Count);
+            while (_presetLiveryIndex < end)
+            {
+                Vehicle vehicle = _presetLiveryTargets[_presetLiveryIndex++];
+                try
+                {
+                    if (vehicle == null || !vehicle.Exists()) continue;
+                    PresetLiveryModel model = _presetRun.LiveryModels.Find(item => item.Hash == vehicle.Model.Hash);
+                    if (model == null) continue;
+                    Function.Call(Hash.SET_VEHICLE_MOD_KIT, vehicle.Handle, 0);
+                    int nativeCount = Function.Call<int>(Hash.GET_VEHICLE_LIVERY_COUNT, vehicle.Handle);
+                    int modCount = Function.Call<int>(Hash.GET_NUM_VEHICLE_MODS, vehicle.Handle, 48);
+                    bool native = nativeCount > 0;
+                    int count = native ? nativeCount : modCount;
+                    if (count <= 0) continue;
+                    var allowed = model.Numbers.FindAll(value => value <= count);
+                    if (allowed.Count == 0) continue;
+                    int number = PickPresetLivery(vehicle, _presetLiveryGroups[vehicle.Handle], allowed);
+                    if (native) Function.Call(Hash.SET_VEHICLE_LIVERY, vehicle.Handle, number - 1);
+                    else Function.Call(Hash.SET_VEHICLE_MOD, vehicle.Handle, 48, number - 1, false);
+                    _presetLiveryAssignments.Add(new LiveryAssignment { Position = vehicle.Position,
+                        Number = number,
+                        GroupId = _presetLiveryGroups[vehicle.Handle] });
+                    _presetLiveryCount++;
+                }
+                catch (Exception ex) { PluginLog.Error("RainbowPaint: ApplyPresetLivery", ex); }
+            }
+            if (_presetLiveryIndex >= _presetLiveryTargets.Count)
+            {
+                CrashDiagnostics.Event("RainbowPaint", "Preset liveries complete; vehicles=" + _presetLiveryCount);
+                _presetLiveryTargets = null;
+                _presetLiveryAssignments.Clear();
+                _presetLiveryGroups.Clear();
+                _presetStage = PresetStage.TexturesStart;
+            }
+        }
+
+        private int PickPresetLivery(Vehicle vehicle, int groupId, List<int> allowed)
+        {
+            int fewestUses = int.MaxValue;
+            int bestScore = int.MaxValue;
+            var best = new List<int>();
+            foreach (int number in allowed)
+            {
+                int uses = 0;
+                int score = 0;
+                foreach (LiveryAssignment assignment in _presetLiveryAssignments)
+                {
+                    if (assignment.GroupId != groupId) continue;
+                    if (assignment.Number == number) uses++;
+                    float distance = (vehicle.Position - assignment.Position).Length();
+                    if (distance > 24f) continue;
+                    int separation = Math.Abs(number - assignment.Number);
+                    int weight = distance <= 12f ? 8 : 3;
+                    score += separation == 0 ? weight * 1000 : weight * (100 / separation);
+                }
+                if (uses < fewestUses || (uses == fewestUses && score < bestScore))
+                {
+                    fewestUses = uses;
+                    bestScore = score;
+                    best.Clear();
+                    best.Add(number);
+                }
+                else if (uses == fewestUses && score == bestScore) best.Add(number);
+            }
+            return best[_rng.Next(best.Count)];
         }
 
         private void BeginPresetPaint()
@@ -1374,7 +1701,7 @@ namespace ModPack.Paint
                 CrashDiagnostics.Event("RainbowPaint", "Preset paint complete; painted=" +
                     _presetPaintedCount + "; excluded=" + _presetSkippedCount);
                 _presetPaintTargets = null;
-                _presetStage = PresetStage.TexturesStart;
+                _presetStage = PresetStage.LiveriesStart;
             }
         }
 

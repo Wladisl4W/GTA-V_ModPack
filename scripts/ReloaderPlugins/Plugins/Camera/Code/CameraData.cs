@@ -323,14 +323,30 @@ namespace ModPack.Camera
     {
         public static void UpdateFocusArea(Vector3 position)
         {
+            UpdateFocusArea(position, Vector3.Zero);
+        }
+
+        public static void UpdateFocusArea(Vector3 position, Vector3 velocity)
+        {
             try
             {
-                Function.Call(NativeHashes.SET_FOCUS_AREA, position.X, position.Y, position.Z);
+                Function.Call(NativeHashes.SET_FOCUS_POS_AND_VEL,
+                    position.X, position.Y, position.Z, velocity.X, velocity.Y, velocity.Z);
             }
             catch (Exception ex)
             {
-                Logger.Debug("SET_FOCUS_AREA warning: " + ex.Message);
+                Logger.Debug("SET_FOCUS_POS_AND_VEL warning: " + ex.Message);
             }
+        }
+
+        public static void UpdateHdArea(Vector3 position, float radius)
+        {
+            Function.Call(NativeHashes.SET_HD_AREA, position.X, position.Y, position.Z, radius);
+        }
+
+        public static void ClearHdArea()
+        {
+            Function.Call(NativeHashes.CLEAR_HD_AREA);
         }
 
         public static void ClearFocus()
@@ -338,7 +354,7 @@ namespace ModPack.Camera
             try
             {
                 // Настоящий сброс фокуса стриминга. Предыдущий вариант ставил
-                // SET_FOCUS_AREA на точку выхода — фокус залипал там навсегда:
+                // SET_FOCUS_POS_AND_VEL на точку выхода — фокус залипал там навсегда:
                 // карта вокруг игрока переставала грузиться, педы вставали
                 // рывками. CLEAR_FOCUS возвращает управление движку.
                 Function.Call(NativeHashes.CLEAR_FOCUS);

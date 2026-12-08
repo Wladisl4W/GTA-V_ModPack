@@ -13,7 +13,7 @@
 
 ## Данные
 
-Галочка режима сохраняется в `scripts/ReloaderPlugins/Plugins/Dev/Data/Settings/DevelopmentSettings.json`, события — в `Data/Logs/Development.log`. Старые имена файлов сохранены для совместимости.
+Галочка режима сохраняется в `scripts/ReloaderPluginsData/Plugins/Dev/Data/Settings/DevelopmentSettings.json`, события — в `Data/Logs/Development.log`. Старые имена файлов сохранены для совместимости.
 
 ## Зависимости и ограничения
 

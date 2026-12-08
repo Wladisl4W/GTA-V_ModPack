@@ -19,7 +19,7 @@ public sealed class CrashPlugin : IGtaPlugin
 
     public void OnStart()
     {
-        _root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ReloaderPlugins", "Plugins", "_System", "Diagnostics", "Data", "Crash");
+        _root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ReloaderPluginsData", "Plugins", "_System", "Diagnostics", "Data", "Crash");
         Directory.CreateDirectory(_root);
         Process current = Process.GetCurrentProcess();
         _pid = current.Id;

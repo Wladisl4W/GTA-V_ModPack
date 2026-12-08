@@ -34,7 +34,7 @@ try {
     $source = Join-Path $temp 'scripts/ReloaderPlugins/Plugins/Optimization/Code/Cleanup\Fixture.cs'
     $live = Join-Path $temp 'game\scripts\ReloaderPlugins\Plugins\Optimization\Code\Cleanup\Fixture.cs'
     $ready = Join-Path $temp 'development\.build\ReloaderPlugins\Plugins\Optimization\Code\Cleanup\Fixture.cs'
-    $log = Join-Path $temp 'game\scripts\ReloaderPlugins\Plugins\_System\Diagnostics\Data\Loader\Logs\Reloader.log'
+    $log = Join-Path $temp 'game\scripts\ReloaderPluginsData\Plugins\_System\Diagnostics\Data\Loader\Logs\Reloader.log'
     [IO.Directory]::CreateDirectory((Split-Path -Parent $log)) | Out-Null
     $command = Join-Path $temp 'development\build\modpack.ps1'
     [IO.File]::WriteAllText($source,'public class Fixture {}')

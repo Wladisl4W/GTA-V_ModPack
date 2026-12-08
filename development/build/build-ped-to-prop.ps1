@@ -9,6 +9,8 @@ if ($LASTEXITCODE -ne 0) { throw 'PedToProp build failed. Previous delivery reta
 $files = @{
     'PedToProp.exe' = Join-Path $buildRoot 'bin\Release\net48\PedToProp.exe'
     'convert_blender.py' = Join-Path $source 'convert_blender.py'
+    'inspect_blender.py' = Join-Path $source 'inspect_blender.py'
+    'verify_blender.py' = Join-Path $source 'verify_blender.py'
     'setup.ps1' = Join-Path $source 'setup.ps1'
 }
 Publish-ModPackTool -Files $files -Destination (Join-Path $repo 'scripts\ReloaderPlugins\Tools\PedToProp\Files\Runtime')

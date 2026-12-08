@@ -17,7 +17,7 @@ $ScriptsDirectory = [IO.Path]::GetFullPath($ScriptsDirectory)
 if (!(Test-Path -LiteralPath $ScriptsDirectory -PathType Container)) {
     throw "Scripts folder not found: $ScriptsDirectory"
 }
-$dumpFolder = Join-Path $ScriptsDirectory 'ReloaderPlugins\Plugins\_System\Diagnostics\Data\Crash\CrashDumps'
+$dumpFolder = Join-Path $ScriptsDirectory 'ReloaderPluginsData\Plugins\_System\Diagnostics\Data\Crash\CrashDumps'
 
 function Test-Configured {
     if (!(Test-Path -LiteralPath $key)) { return $false }
@@ -43,7 +43,7 @@ if (!$admin) {
     }
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $PSCommandPath + '"'), '-State', $State, '-ScriptsDirectory', ('"' + $ScriptsDirectory + '"'))
     try {
-        $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -Verb RunAs -Wait -PassThru
+        $process = Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -Verb RunAs -WindowStyle Hidden -Wait -PassThru
     } catch {
         throw "Administrator approval was denied or failed: $($_.Exception.Message)"
     }

@@ -2,6 +2,7 @@ import os
 import sys
 import traceback
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import bpy
 from mathutils import Matrix, Vector
@@ -13,9 +14,14 @@ def main():
     name = args[1]
     output = Path(args[2])
     scale = float(args[3]) if len(args) > 3 else 1.0
-    if not 0.1 <= scale <= 40.0:
-        raise ValueError("Scale must be between 0.1 and 40.0")
-    prop_name = "prop_p2p_" + name.lower()
+    if not 0.1 <= scale <= 80.0:
+        raise ValueError("Scale must be between 0.1 and 80.0")
+    prop_name = args[4] if len(args) > 4 else "prop_p2p_" + name.lower()
+    material_mode = args[5] if len(args) > 5 else "safe"
+    if material_mode not in {"safe", "detailed"}:
+        raise ValueError("Material mode must be safe or detailed")
+    if not prop_name.startswith("prop_p2p_" + name.lower()) or not all(c.isascii() and (c.isalnum() or c == "_") for c in prop_name):
+        raise ValueError("Invalid output prop name")
     if not source.is_dir() or len(list(source.iterdir())) != 4:
         raise ValueError("Input directory must contain exactly four ped files")
     if not name or not all(c.isascii() and (c.isalnum() or c == "_") for c in name):
@@ -56,6 +62,18 @@ def main():
         raise RuntimeError("Sollumz import failed")
 
     imported = [o for o in bpy.data.objects if o.type == "MESH" and o.sollum_type == SollumType.DRAWABLE_MODEL]
+    if len(args) > 6:
+        selection = ET.parse(args[6]).getroot()
+        if selection.tag != "Selection" or any(node.tag != "Component" for node in selection):
+            raise ValueError("Invalid component selection")
+        selected_ids = [node.get("id") for node in selection]
+        if not selected_ids or any(not item for item in selected_ids) or len(set(selected_ids)) != len(selected_ids):
+            raise ValueError("Select one or more distinct ped parts")
+        available_ids = {obj.name for obj in imported}
+        if any(item not in available_ids for item in selected_ids):
+            raise ValueError("Selected ped part is missing from this import")
+        imported = [obj for obj in imported if obj.name in selected_ids]
+        print("PEDTOPROP_SELECTION", len(imported), ", ".join(selected_ids), flush=True)
     packed_images = [image for image in bpy.data.images if image.packed_file]
     print("PEDTOPROP_IMPORT", "meshes", len(imported), "packed_images", len(packed_images), flush=True)
     if not imported or not packed_images:
@@ -63,6 +81,12 @@ def main():
 
     graph = bpy.context.evaluated_depsgraph_get()
     baked = []
+    converted_materials = 0
+    def available_image(image):
+        return (image is not None and all(image.size) and
+                (image.packed_file is not None or
+                 (image.source == "FILE" and os.path.isfile(bpy.path.abspath(image.filepath)))))
+
     for original in imported:
         evaluated = original.evaluated_get(graph)
         mesh = bpy.data.meshes.new_from_object(evaluated, preserve_all_data_layers=True, depsgraph=graph)
@@ -72,12 +96,43 @@ def main():
         obj.matrix_world = original.matrix_world.copy()
         for slot in list(obj.material_slots):
             if slot.material is not None:
-                MaterialConverter(obj, slot.material).convert("normal_spec.sps")
-                for node in slot.material.node_tree.nodes:
-                    if node.type == "TEX_IMAGE" and node.image is not None:
-                        node.texture_properties.embedded = True
-                        node.image.sz_is_hd = False
+                material = slot.material
+                nodes = material.node_tree.nodes
+                def usable_image(sampler):
+                    node = nodes.get(sampler)
+                    return (node is not None and node.type == "TEX_IMAGE" and
+                            available_image(node.image))
+
+                if not usable_image("DiffuseSampler"):
+                    raise RuntimeError("Не найдена diffuse-текстура материала '" + material.name +
+                                       "' у " + name + ". Проверьте исходный .ytd.")
+                has_normal = usable_image("BumpSampler")
+                has_spec = usable_image("SpecSampler")
+                shader = "default.sps"
+                if material_mode == "detailed":
+                    if has_normal and has_spec:
+                        shader = "normal_spec.sps"
+                    elif has_normal:
+                        shader = "normal.sps"
+                    elif has_spec:
+                        shader = "spec.sps"
+                converted = MaterialConverter(obj, material).convert(shader)
+                for node in converted.node_tree.nodes:
+                    if node.type != "TEX_IMAGE" or node.image is None:
+                        continue
+                    if not available_image(node.image):
+                        if node.name == "DiffuseSampler":
+                            raise RuntimeError("Не удалось загрузить diffuse-текстуру: " + node.image.name)
+                        node.image = None
+                        continue
+                    if not node.image.packed_file:
+                        node.image.pack()
+                    node.texture_properties.embedded = True
+                    node.image.sz_is_hd = False
+                converted_materials += 1
         baked.append(obj)
+
+    print("PEDTOPROP_MATERIALS", material_mode, converted_materials, flush=True)
 
     drawable = convert_objs_to_single_drawable(baked)
     drawable.name = prop_name

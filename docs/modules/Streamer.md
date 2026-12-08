@@ -13,7 +13,7 @@
 
 ## Данные
 
-Параметры хранятся в `scripts/ReloaderPlugins/Plugins/Streamer/Data/Settings/MenyooStreamer.ini`; журналы `MenyooStreamer.log` и `error.log` — в `Data/Logs`. Исторические имена сохранены. Захваченный в памяти набор педов не является постоянным сохранением.
+Параметры хранятся в `scripts/ReloaderPluginsData/Plugins/Streamer/Data/Settings/MenyooStreamer.ini`; журналы `MenyooStreamer.log` и `error.log` — в `Data/Logs`. Исторические имена сохранены. Захваченный в памяти набор педов не является постоянным сохранением.
 
 ## Зависимости и ограничения
 

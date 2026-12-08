@@ -13,7 +13,7 @@
 
 ## Данные
 
-Настроек нет. Диагностика пишется в `scripts/ReloaderPlugins/Plugins/PedControl/Data/Logs/FrozenDynamic.log`; историческое имя файла сохранено для совместимости.
+Настроек нет. Диагностика пишется в `scripts/ReloaderPluginsData/Plugins/PedControl/Data/Logs/FrozenDynamic.log`; историческое имя файла сохранено для совместимости.
 
 ## Зависимости и ограничения
 

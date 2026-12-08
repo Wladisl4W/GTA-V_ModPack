@@ -7,7 +7,7 @@ $watcherExe = Join-Path $repo 'development/Crash\src\bin\Release\net48\CrashWatc
 
 function Invoke-WatcherCase([int]$ExitCode, [bool]$ExpectReport) {
     $temp = Join-Path ([IO.Path]::GetTempPath()) ('CrashWatcherTest-' + [Guid]::NewGuid().ToString('N'))
-    $root = Join-Path $temp 'scripts\ReloaderPlugins\Plugins\_System\Diagnostics\Data\Crash'
+    $root = Join-Path $temp 'scripts\ReloaderPluginsData\Plugins\_System\Diagnostics\Data\Crash'
     [void][IO.Directory]::CreateDirectory($root)
     try {
         if ($ExpectReport) {

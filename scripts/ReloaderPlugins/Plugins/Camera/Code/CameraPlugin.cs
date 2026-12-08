@@ -52,7 +52,7 @@ namespace ModPack.Camera
             _inputService.OnToggleMenu += _menuService.ToggleMenu;
             _inputService.OnBackNavigation += OnBackNavigation;
             _inputService.OnAddNode += OnAddNode;
-            _inputService.OnExitPointSelector += delegate { _cameraService.ExitPointSelector(); };
+            _inputService.OnExitPointSelector += delegate { _cameraService.CancelPointSelector(); };
             _inputService.OnScrollDurationUp += OnScrollDurationUp;
             _inputService.OnScrollDurationDown += OnScrollDurationDown;
         }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -45,7 +45,7 @@ namespace ModPack.Prefabs
             _pendingPresetPlacements.Clear();
             if (placements == null || placements.Count == 0) return;
             foreach (PrefabPlacement placement in placements)
-                if (placement != null && (placement.Kind == "Balls" || placement.Kind == "Ramp"))
+                if (placement != null && (placement.Kind == "Balls" || placement.Kind == "BowlingBalls" || placement.Kind == "Ramp"))
                     _pendingPresetPlacements.Add(placement.Copy());
             if (_pendingPresetPlacements.Count == 0) return;
             _pendingPresetStartedAt = Game.GameTime;
@@ -78,7 +78,7 @@ namespace ModPack.Prefabs
                 }
                 try
                 {
-                    if (placement.Kind == "Balls") _streamGroups.Add(BuildPresetBallGroup(placement));
+                    if (placement.Kind != "Ramp") _streamGroups.Add(BuildPresetBallGroup(placement));
                     else _streamGroups.Add(BuildPresetRampGroup(placement));
                     _pendingPresetPlacements.RemoveAt(i);
                     completed++;
@@ -96,13 +96,14 @@ namespace ModPack.Prefabs
         {
             if (placement.Spacing <= 0f || placement.Radius <= 0f)
                 throw new InvalidDataException("Invalid ball placement");
-            var group = new StreamedGroup();
+            var group = new StreamedGroup { BallModel = placement.Kind == "BowlingBalls" ? BowlingBallHash : BallHash };
             var center = new Vector3(placement.X, placement.Y, placement.Z);
             var right = new Vector3(placement.DirectionX, placement.DirectionY, 0f);
             for (int row = 0; row < Rows; row++)
             for (int column = 0; column < Columns; column++)
                 group.Pieces.Add(new StreamedPiece
                 {
+                    Tint = group.BallModel == BowlingBallHash ? -1 : 0,
                     Position = center + right * ((column - (Columns - 1) * 0.5f) * placement.Spacing) +
                         new Vector3(0f, 0f, placement.Radius + row * placement.Spacing)
                 });
@@ -202,6 +203,7 @@ namespace ModPack.Prefabs
             public bool UseRotation;
             public float Bank;
             public int Handle;
+            public int Tint;
             public bool AwaitExit;
             public bool ReleaseQueued;
         }
@@ -209,6 +211,7 @@ namespace ModPack.Prefabs
         private sealed class StreamedGroup
         {
             public bool Ramp;
+            public int BallModel = BallHash;
             public bool Generated;
             public bool AlongX;
             public readonly List<StreamedPiece> Pieces = new List<StreamedPiece>();
@@ -311,13 +314,17 @@ namespace ModPack.Prefabs
             _streamSettingsMenu.Add(item);
         }
 
-        private void RememberBallWall(List<int> handles)
+        private void RememberBallWall(List<int> handles, int model)
         {
-            var group = new StreamedGroup();
+            var group = new StreamedGroup { BallModel = model };
             int index = 0;
             for (int row = 0; row < Rows; row++)
             for (int column = 0; column < Columns; column++)
-                group.Pieces.Add(new StreamedPiece { Position = BallPosition(column, row), Handle = handles[index++] });
+            {
+                int handle = handles[index++];
+                group.Pieces.Add(new StreamedPiece { Position = BallPosition(column, row), Handle = handle,
+                    Tint = model == BowlingBallHash ? Function.Call<int>(Hash.GET_OBJECT_TINT_INDEX, handle) : 0 });
+            }
             _streamGroups.Add(group);
         }
 
@@ -371,8 +378,9 @@ namespace ModPack.Prefabs
             int rampHash = unchecked((int)StringHash.AtStringHash(RampModelName));
             var known = new HashSet<int>(_streamGroups.SelectMany(g => g.Pieces).Select(p => p.Handle));
             var balls = new StreamedGroup();
+            var bowlingBalls = new StreamedGroup { BallModel = BowlingBallHash };
             var ramps = new List<StreamedPiece>();
-            Prop[] props = World.GetAllProps(new Model(BallHash), new Model(rampHash));
+            Prop[] props = World.GetAllProps(new Model(BallHash), new Model(BowlingBallHash), new Model(rampHash));
             foreach (Prop prop in props)
             {
                 if (prop == null || !prop.Exists() || known.Contains(prop.Handle) ||
@@ -381,6 +389,11 @@ namespace ModPack.Prefabs
                 int model = prop.Model.Hash;
                 var piece = new StreamedPiece { Position = prop.Position, Handle = prop.Handle };
                 if (model == BallHash) balls.Pieces.Add(piece);
+                else if (model == BowlingBallHash)
+                {
+                    piece.Tint = Function.Call<int>(Hash.GET_OBJECT_TINT_INDEX, prop.Handle);
+                    bowlingBalls.Pieces.Add(piece);
+                }
                 else if (model == rampHash)
                 {
                     piece.Rotation = prop.Rotation;
@@ -389,6 +402,7 @@ namespace ModPack.Prefabs
                 }
             }
             if (balls.Pieces.Count > 0) _streamGroups.Add(balls);
+            if (bowlingBalls.Pieces.Count > 0) _streamGroups.Add(bowlingBalls);
             // Separate distant ramps so each can unload when the player leaves it.
             while (ramps.Count > 0)
             {
@@ -437,7 +451,7 @@ namespace ModPack.Prefabs
             int rampHash = unchecked((int)StringHash.AtStringHash(RampModelName));
             foreach (StreamedGroup group in _streamGroups)
                 foreach (StreamedPiece piece in group.Pieces)
-                    try { DeleteOwned(piece, group.Ramp ? rampHash : BallHash); }
+                    try { DeleteOwned(piece, group.Ramp ? rampHash : group.BallModel); }
                     catch (Exception ex) { PluginLog.Error("PrefabStreaming: Stop", ex); }
             _streamGroups.Clear();
             _streamBallRelease.Clear();
@@ -462,7 +476,7 @@ namespace ModPack.Prefabs
             float load = _streamSettings.LoadRadius * _streamSettings.LoadRadius;
             float unload = _streamSettings.UnloadRadius * _streamSettings.UnloadRadius;
             int rampHash = unchecked((int)StringHash.AtStringHash(RampModelName));
-            int live = _streamGroups.Sum(g => g.Pieces.Count(p => ExistsAs(p.Handle, g.Ramp ? rampHash : BallHash)));
+            int live = _streamGroups.Sum(g => g.Pieces.Count(p => ExistsAs(p.Handle, g.Ramp ? rampHash : g.BallModel)));
             foreach (StreamedGroup group in _streamGroups)
             {
                 try
@@ -500,14 +514,15 @@ namespace ModPack.Prefabs
                     {
                         foreach (StreamedPiece piece in group.Pieces)
                         {
-                            bool exists = ExistsAs(piece.Handle, BallHash);
+                            int ballModel = group.BallModel;
+                            bool exists = ExistsAs(piece.Handle, ballModel);
                             float anchorDistance = DistanceSquared(position, piece.Position);
                             if (exists)
                             {
                                 Vector3 actual = Function.Call<Vector3>(Hash.GET_ENTITY_COORDS, piece.Handle, true);
                                 if (DistanceSquared(position, actual) > unload)
                                 {
-                                    DeleteOwned(piece, BallHash);
+                                    DeleteOwned(piece, ballModel);
                                     piece.AwaitExit = anchorDistance <= unload;
                                     live--;
                                 }
@@ -515,14 +530,20 @@ namespace ModPack.Prefabs
                             else if (anchorDistance > unload) piece.AwaitExit = false;
                             else if (anchorDistance <= load && !piece.AwaitExit && live < _streamSettings.Limit)
                             {
-                                if (!Function.Call<bool>(Hash.HAS_MODEL_LOADED, BallHash))
-                                    Function.Call(Hash.REQUEST_MODEL, BallHash);
+                                if (!Function.Call<bool>(Hash.HAS_MODEL_LOADED, ballModel))
+                                    Function.Call(Hash.REQUEST_MODEL, ballModel);
                                 else
                                 {
-                                    int handle = Function.Call<int>(Hash.CREATE_OBJECT_NO_OFFSET, BallHash,
+                                    int handle = Function.Call<int>(Hash.CREATE_OBJECT_NO_OFFSET, ballModel,
                                         piece.Position.X, piece.Position.Y, piece.Position.Z, false, false, false);
                                     if (handle == 0) throw new InvalidOperationException("Не удалось восстановить мячик");
                                     piece.Handle = handle;
+                                    if (ballModel == BowlingBallHash)
+                                    {
+                                        if (piece.Tint < 0 || piece.Tint >= BowlingColorCount)
+                                            piece.Tint = _random.Next(BowlingColorCount);
+                                        Function.Call(Hash.SET_OBJECT_TINT_INDEX, handle, piece.Tint);
+                                    }
                                     Function.Call(Hash.FREEZE_ENTITY_POSITION, handle, true);
                                     Function.Call(Hash.SET_ENTITY_DYNAMIC, handle, true);
                                     if (!piece.ReleaseQueued)
@@ -546,7 +567,7 @@ namespace ModPack.Prefabs
             if (!_streamEnabled || _streamBallRelease.Count == 0 || Game.GameTime < _streamBallReleaseAt) return;
             StreamedPiece piece = _streamBallRelease.Dequeue();
             piece.ReleaseQueued = false;
-            if (ExistsAs(piece.Handle, BallHash))
+            if (ExistsAs(piece.Handle, BallHash) || ExistsAs(piece.Handle, BowlingBallHash))
             {
                 Function.Call(Hash.SET_ENTITY_VELOCITY, piece.Handle, 0f, 0f, 0f);
                 Function.Call(Hash.FREEZE_ENTITY_POSITION, piece.Handle, false);

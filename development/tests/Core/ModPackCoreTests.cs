@@ -121,9 +121,10 @@ public static class ModPackCoreTests
             for (int i = 0; i < 8; i++) buffer.Add("event" + i, 4000, "event" + i);
             Check(buffer.Recent.Length == 5 && buffer.Recent[4] == "event7", "panel keeps last five events");
             string log = Path.Combine(root, "test.log");
-            DiagnosticBuffer.Append(log, new string('x', 60), 100);
-            DiagnosticBuffer.Append(log, new string('y', 60), 100);
-            Check(File.Exists(log + ".previous") && new FileInfo(log).Length <= 100, "diagnostic file rotates at size limit");
+            DiagnosticBuffer.Append(log, new string('x', BoundedLog.MaxBytes - 100), BoundedLog.MaxBytes);
+            DiagnosticBuffer.Append(log, new string('y', 120), BoundedLog.MaxBytes);
+            Check(new FileInfo(log).Length <= BoundedLog.MaxBytes && File.ReadAllText(log).EndsWith(new string('y', 120) + Environment.NewLine),
+                "diagnostic file retains recent entries within 5 MB");
             DevelopmentDiagnostics.Enabled = DevelopmentDiagnostics.PanelVisible = true;
             DevelopmentDiagnostics.BeginSession();
             Check(!DevelopmentDiagnostics.PanelVisible && !DevelopmentDiagnostics.Enabled, "new session never shows developer panel");

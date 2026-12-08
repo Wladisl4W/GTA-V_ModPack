@@ -13,7 +13,7 @@
 
 ## Данные
 
-Настройки сохраняются в `scripts/ReloaderPlugins/Plugins/Cleanup/Data/Settings/RemoveDroppedPeds.json`, журнал — в `Data/Logs/RemoveDroppedPeds.log`. Имена файлов остались историческими ради совместимости.
+Настройки сохраняются в `scripts/ReloaderPluginsData/Plugins/Cleanup/Data/Settings/RemoveDroppedPeds.json`, журнал — в `Data/Logs/RemoveDroppedPeds.log`. Имена файлов остались историческими ради совместимости.
 
 ## Зависимости и ограничения
 

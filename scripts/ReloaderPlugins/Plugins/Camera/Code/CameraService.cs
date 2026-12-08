@@ -27,6 +27,44 @@ namespace ModPack.Camera.Services
         private float _currentSpeed = 1.0f;
         private readonly RotatingPropSync _rotatingPropSync = new RotatingPropSync();
         private static readonly string SpeedSettingsPath = PluginStorage.FilePath("ModdedCamera", "CameraSpeed.json");
+        private static readonly string DofSettingsPath = PluginStorage.FilePath("ModdedCamera", "CameraDof.json");
+        private bool _depthOfFieldEnabled;
+        public int DofStrength { get; private set; }
+        public int DofWidth { get; private set; }
+        public int DofFocusSpeed { get; private set; }
+        public int DofMaxDistance { get; private set; }
+        public int DofOffset { get; private set; }
+        public bool DofBlurForeground { get; private set; }
+        public bool DepthOfFieldEnabled
+        {
+            get { return _depthOfFieldEnabled; }
+            set
+            {
+                if (_depthOfFieldEnabled == value) return;
+                _depthOfFieldEnabled = value;
+                if (SplineCamera != null) SplineCamera.DepthOfFieldEnabled = value;
+                SaveDofSettings();
+            }
+        }
+        public void ConfigureDepthOfField(int strength, int width, int focusSpeed,
+            int maxDistance, int offset, bool blurForeground)
+        {
+            DofStrength = Math.Max(0, Math.Min(100, strength));
+            DofWidth = Math.Max(1, Math.Min(50, width));
+            DofFocusSpeed = Math.Max(0, Math.Min(100, focusSpeed));
+            DofMaxDistance = Math.Max(10, Math.Min(500, maxDistance));
+            DofOffset = Math.Max(0, Math.Min(100, offset));
+            DofBlurForeground = blurForeground;
+            ApplyDofOptions();
+            SaveDofSettings();
+        }
+
+        private void ApplyDofOptions()
+        {
+            if (SplineCamera != null)
+                SplineCamera.ConfigureDepthOfField(DofStrength, DofWidth, DofFocusSpeed,
+                    DofMaxDistance, DofOffset, DofBlurForeground);
+        }
         public float CurrentSpeed
         {
             get { return _currentSpeed; }
@@ -42,6 +80,41 @@ namespace ModPack.Camera.Services
         private sealed class SpeedSettings
         {
             public float Speed { get; set; }
+        }
+
+        private sealed class DofSettings
+        {
+            public bool Enabled { get; set; }
+            public int? Strength { get; set; }
+            public int? Width { get; set; }
+            public int? FocusSpeed { get; set; }
+            public int? MaxDistance { get; set; }
+            public int? Offset { get; set; }
+            public bool? BlurForeground { get; set; }
+        }
+
+        private void SaveDofSettings()
+        {
+            try
+            {
+                SafeFiles.Write(DofSettingsPath, JsonConvert.SerializeObject(new DofSettings
+                {
+                    Enabled = _depthOfFieldEnabled,
+                    Strength = DofStrength,
+                    Width = DofWidth,
+                    FocusSpeed = DofFocusSpeed,
+                    MaxDistance = DofMaxDistance,
+                    Offset = DofOffset,
+                    BlurForeground = DofBlurForeground
+                }), ValidateDofSettings);
+            }
+            catch (Exception ex) { Logger.Error(ex, "CameraService: Could not save depth of field setting"); }
+        }
+
+        private static void ValidateDofSettings(string text)
+        {
+            if (JsonConvert.DeserializeObject<DofSettings>(text) == null)
+                throw new InvalidDataException("Invalid camera depth of field setting");
         }
 
         private void SaveSpeedSettings()
@@ -108,15 +181,20 @@ namespace ModPack.Camera.Services
         private bool _savedPlayerInvincible = false;
         private bool _savedPlayerPosFrozen = false;
         private long _lastFollowTeleportMs = 0;
-        private const int FollowTeleportIntervalMs = 500;
+        private const int FollowTeleportIntervalMs = 200;
         private float _lastTimeScale = 1f;
         private long _playbackStartMs = 0;
         private int _editNodeIndex = -1;
-        private bool _resumePlaybackAfterNodeEdit = false;
 
         public CameraService()
         {
             CurrentFov = 50;
+            DofStrength = 100;
+            DofWidth = 8;
+            DofFocusSpeed = 90;
+            DofMaxDistance = 300;
+            DofOffset = 50;
+            DofBlurForeground = true;
             try
             {
                 if (SafeFiles.Exists(SpeedSettingsPath))
@@ -129,6 +207,22 @@ namespace ModPack.Camera.Services
                 }
             }
             catch (Exception ex) { Logger.Error(ex, "CameraService: Could not load camera speed"); }
+            try
+            {
+                if (SafeFiles.Exists(DofSettingsPath))
+                {
+                    DofSettings settings = JsonConvert.DeserializeObject<DofSettings>(
+                        SafeFiles.Read(DofSettingsPath, ValidateDofSettings));
+                    _depthOfFieldEnabled = settings.Enabled;
+                    DofStrength = Math.Max(0, Math.Min(100, settings.Strength ?? DofStrength));
+                    DofWidth = Math.Max(1, Math.Min(50, settings.Width ?? DofWidth));
+                    DofFocusSpeed = Math.Max(0, Math.Min(100, settings.FocusSpeed ?? DofFocusSpeed));
+                    DofMaxDistance = Math.Max(10, Math.Min(500, settings.MaxDistance ?? DofMaxDistance));
+                    DofOffset = Math.Max(0, Math.Min(100, settings.Offset ?? DofOffset));
+                    DofBlurForeground = settings.BlurForeground ?? DofBlurForeground;
+                }
+            }
+            catch (Exception ex) { Logger.Error(ex, "CameraService: Could not load depth of field setting"); }
             NodeDuration = 5000;
         }
 
@@ -158,6 +252,8 @@ namespace ModPack.Camera.Services
                     SplineCamera.MainCamera.FieldOfView = (float)CurrentFov;
                     SplineCamera.DefaultFov = CurrentFov;
                     SplineCamera.Speed = CurrentSpeed;
+                    SplineCamera.DepthOfFieldEnabled = DepthOfFieldEnabled;
+                    ApplyDofOptions();
                 }
             }
             catch (Exception ex)
@@ -242,8 +338,7 @@ namespace ModPack.Camera.Services
                     // Во время воспроизведения spline-камера занята. Временно
                     // останавливаем её, чтобы открыть свободную камеру узла для
                     // правки. После применения изменений воспроизведение
-                    // возобновится (см. AddNodeAtCurrentPosition).
-                    _resumePlaybackAfterNodeEdit = true;
+                    // начнётся с изменённого узла (см. AddNodeAtCurrentPosition).
                     StopPlayback();
                     // Сразу гасим spline-камеру и отменяем её отложенный
                     // onDeactivate, иначе он сработает ~1.2с спустя и убьёт
@@ -269,7 +364,10 @@ namespace ModPack.Camera.Services
                     var node = SplineCamera.Nodes[nodeIndex];
                     PositionSelector.EnterCameraView(node.Item1);
                     if (PositionSelector.MainCamera != null)
+                    {
                         PositionSelector.SetRotation(node.Item2);
+                        PositionSelector.MainCamera.FieldOfView = SplineCamera.GetNodeFov(nodeIndex);
+                    }
                 }
                 catch
                 {
@@ -316,6 +414,26 @@ namespace ModPack.Camera.Services
             }
         }
 
+        public void CancelPointSelector()
+        {
+            if (!_control.Held || (!_selectorWasUsed && !IsSelectorActive)) return;
+            int editedNodeIndex = _editNodeIndex;
+            ExitPointSelector();
+            if (editedNodeIndex >= 0 && SplineCamera != null && editedNodeIndex < SplineCamera.Nodes.Count)
+                ResumeNodePlayback(editedNodeIndex);
+        }
+
+        private void ResumeNodePlayback(int nodeIndex)
+        {
+            // Отложенное выключение селектора не должно погасить новую spline-камеру.
+            if (PositionSelector != null && PositionSelector.MainCamera != null && PositionSelector.MainCamera.Exists())
+                PositionSelector.MainCamera.IsActive = false;
+            if (PositionSelector != null) PositionSelector.AbortPendingFade();
+            SplineCamera.SetStartNodeIndex(nodeIndex);
+            SplineCamera.SetStartDelayMs(1000);
+            if (StartPlayback() && OnNodeEditResumed != null) OnNodeEditResumed(nodeIndex);
+        }
+
         public bool AddNodeAtCurrentPosition()
         {
             try
@@ -332,24 +450,12 @@ namespace ModPack.Camera.Services
                     if (_editNodeIndex < SplineCamera.Nodes.Count)
                     {
                         SplineCamera.SetNodePosition(_editNodeIndex, pos, rot);
+                        SplineCamera.SetNodeFov(_editNodeIndex, (int)Math.Round(PositionSelector.MainCamera.FieldOfView));
                         Logger.Info("CameraService: Node " + _editNodeIndex + " updated at (" + pos.X.ToString("F1") + ", " + pos.Y.ToString("F1") + ", " + pos.Z.ToString("F1") + ")");
                     }
                     ExitPointSelector();
                     GTA.UI.Notification.PostTicker("~g~Узел обновлён!", false, false);
-                    if (_resumePlaybackAfterNodeEdit)
-                    {
-                        _resumePlaybackAfterNodeEdit = false;
-                        // Камера селектора деактивируется только по завершении
-                        // fade-out (асинхронно ~1.2с). Принудительно гасим её
-                        // сейчас и отменяем отложенный onDeactivate, иначе
-                        // StartPlayback увидит IsSelectorActive==true и не
-                        // запустится, а позже onDeactivate убьёт рендер spline-камеры.
-                        if (PositionSelector != null && PositionSelector.MainCamera != null && PositionSelector.MainCamera.Exists())
-                            PositionSelector.MainCamera.IsActive = false;
-                        if (PositionSelector != null) PositionSelector.AbortPendingFade();
-                        StartPlayback();
-                        if (OnNodeEditResumed != null) OnNodeEditResumed(editedNodeIndex);
-                    }
+                    ResumeNodePlayback(editedNodeIndex);
                     return true;
                 }
 
@@ -565,7 +671,8 @@ namespace ModPack.Camera.Services
                 _lastFollowTeleportMs = now;
 
                 var cam = SplineCamera.MainCamera;
-                Game.Player.Character.Position = cam.Position;
+                Vector3 dir = Utils.RotationToDirection(cam.Rotation);
+                Game.Player.Character.Position = cam.Position + dir * 2.0f;
             }
             catch (Exception ex)
             {

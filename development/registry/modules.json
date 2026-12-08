@@ -18,7 +18,7 @@
         "_System/Shared/Code/PluginLog.cs"
       ],
       "data": [
-        "Plugins/_System/Shared/Data/Logs",
+        "ReloaderPluginsData/Plugins/_System/Shared/Data/Logs",
         "Plugins/_System/Shared/Libraries/Newtonsoft.Json.dll"
       ]
     },
@@ -30,7 +30,7 @@
       "description": "Компиляция и автоматическая перезагрузка плагинов.",
       "sources": [],
       "data": [
-        "Plugins/_System/Diagnostics/Data/Loader/Logs"
+        "ReloaderPluginsData/Plugins/_System/Diagnostics/Data/Loader/Logs"
       ]
     },
     {
@@ -81,8 +81,8 @@
         "Camera/Code/SplineCamera.cs"
       ],
       "data": [
-        "Plugins/Camera/Data/Logs",
-        "Plugins/Camera/Data/Paths"
+        "ReloaderPluginsData/Plugins/Camera/Data/Logs",
+        "ReloaderPluginsData/Plugins/Camera/Data/Paths"
       ]
     },
     {
@@ -90,12 +90,14 @@
       "name": "Замедление",
       "kind": "plugin",
       "key": "Mouse4",
-      "description": "Замедление и управление камерой.",
+      "description": "Настраиваемое замедление времени и отдаление камеры при удержании Mouse4.",
       "codeDirectory": "ReloaderPlugins/Plugins",
       "sources": [
-        "SlowMo/Code/SlowMoPlugin.cs"
+        "Misc/Code/SlowMo/SlowMoPlugin.cs"
       ],
-      "data": []
+      "data": [
+        "ReloaderPluginsData/Plugins/Misc/Data/SlowMo/Settings"
+      ]
     },
     {
       "id": "Paint",
@@ -111,8 +113,8 @@
         "Misc/Code/VehicleSwap/PaintPlugin.VehicleSwap.cs"
       ],
       "data": [
-        "Plugins/VehiclePaint/Data/Settings",
-        "Plugins/Templates/Data/Settings"
+        "ReloaderPluginsData/Plugins/VehiclePaint/Data/Settings",
+        "ReloaderPluginsData/Plugins/Templates/Data/Settings"
       ]
     },
     {
@@ -144,7 +146,7 @@
       "id": "Wildlife",
       "name": "Акула и крокодил",
       "kind": "plugin",
-      "key": "L, Mouse5",
+      "key": "L",
       "description": "Акула и крокодил.",
       "codeDirectory": "ReloaderPlugins/Plugins",
       "sources": [
@@ -153,8 +155,22 @@
         "Misc/Code/Wildlife/CrocodileHunter.cs"
       ],
       "data": [
-        "Plugins/Misc/Data/Wildlife/Settings",
-        "Plugins/Misc/Data/Wildlife/Logs"
+        "ReloaderPluginsData/Plugins/Misc/Data/Wildlife/Settings",
+        "ReloaderPluginsData/Plugins/Misc/Data/Wildlife/Logs"
+      ]
+    },
+    {
+      "id": "VehicleSmoke",
+      "name": "Дымовая завеса",
+      "kind": "plugin",
+      "key": "L, Mouse5",
+      "description": "Цветная дымовая завеса транспорта.",
+      "codeDirectory": "ReloaderPlugins/Plugins",
+      "sources": [
+        "Misc/Code/VehicleSmoke/VehicleSmokePlugin.cs"
+      ],
+      "data": [
+        "ReloaderPluginsData/Plugins/Misc/Data/VehicleSmoke/Settings"
       ]
     },
     {
@@ -168,8 +184,8 @@
         "Optimization/Code/Streamer/StreamerPlugin.cs"
       ],
       "data": [
-        "Plugins/Optimization/Data/Streamer/Settings",
-        "Plugins/Optimization/Data/Streamer/Logs"
+        "ReloaderPluginsData/Plugins/Optimization/Data/Streamer/Settings",
+        "ReloaderPluginsData/Plugins/Optimization/Data/Streamer/Logs"
       ]
     },
     {
@@ -184,7 +200,7 @@
         "Prefabs/Code/PrefabStreaming.cs"
       ],
       "data": [
-        "Plugins/Prefabs/Data/Settings"
+        "ReloaderPluginsData/Plugins/Prefabs/Data/Settings"
       ]
     },
     {
@@ -198,7 +214,7 @@
         "Optimization/Code/PedControl/PedControlPlugin.cs"
       ],
       "data": [
-        "Plugins/Optimization/Data/PedControl/Logs"
+        "ReloaderPluginsData/Plugins/Optimization/Data/PedControl/Logs"
       ]
     },
     {
@@ -212,8 +228,8 @@
         "Optimization/Code/Cleanup/CleanupPlugin.cs"
       ],
       "data": [
-        "Plugins/Optimization/Data/Cleanup/Settings",
-        "Plugins/Optimization/Data/Cleanup/Logs"
+        "ReloaderPluginsData/Plugins/Optimization/Data/Cleanup/Settings",
+        "ReloaderPluginsData/Plugins/Optimization/Data/Cleanup/Logs"
       ]
     },
     {
@@ -227,8 +243,8 @@
         "_System/Diagnostics/Code/Dev/DevPlugin.cs"
       ],
       "data": [
-        "Plugins/_System/Diagnostics/Data/Dev/Settings",
-        "Plugins/_System/Diagnostics/Data/Dev/Logs"
+        "ReloaderPluginsData/Plugins/_System/Diagnostics/Data/Dev/Settings",
+        "ReloaderPluginsData/Plugins/_System/Diagnostics/Data/Dev/Logs"
       ]
     },
     {
@@ -242,7 +258,7 @@
         "_System/Diagnostics/Code/Crash/CrashPlugin.cs"
       ],
       "data": [
-        "Plugins/_System/Diagnostics/Data/Crash",
+        "ReloaderPluginsData/Plugins/_System/Diagnostics/Data/Crash",
         "Plugins/_System/Diagnostics/Tools"
       ]
     },
@@ -251,7 +267,7 @@
       "name": "Импорт педов",
       "kind": "tool",
       "key": "",
-      "description": "Избранное Menyoo и отдельный режим управления AddonPeds Editor.",
+      "description": "Установка файлов педов, регистрация AddonPeds и избранное Menyoo одним действием.",
       "sources": [],
       "data": []
     },

@@ -3,13 +3,13 @@ param([switch]$Simulated)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path (Split-Path (Split-Path $MyInvocation.MyCommand.Path -Parent) -Parent) -Parent) -Parent
 $settings = Get-Content -LiteralPath (Join-Path $repo 'development/config/modpack.local.json') -Raw | ConvertFrom-Json
-$tool = Join-Path $settings.GameDirectory 'scripts\ReloaderPlugins\Plugins\_System\Diagnostics\Data\Crash\Tools\procdump64.exe'
+$tool = Join-Path $settings.GameDirectory 'scripts\ReloaderPluginsData\Plugins\_System\Diagnostics\Data\Crash\Tools\procdump64.exe'
 if (!$Simulated -and !(Test-Path -LiteralPath $tool)) { throw 'Enable CrashCapture first to install signed ProcDump.' }
 $watcher = Join-Path $repo 'development/Crash\src\bin\Release\net48\CrashWatcher.exe'
 if (!(Test-Path -LiteralPath $watcher)) { throw 'Run modpack.cmd Check first.' }
 
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('CrashCaptureTest-' + [Guid]::NewGuid().ToString('N'))
-$root = Join-Path $temp 'scripts\ReloaderPlugins\Plugins\_System\Diagnostics\Data\Crash'
+$root = Join-Path $temp 'scripts\ReloaderPluginsData\Plugins\_System\Diagnostics\Data\Crash'
 $probe = Join-Path $temp 'CrashCaptureProbe.exe'
 [void][IO.Directory]::CreateDirectory((Join-Path $root 'Tools'))
 try {

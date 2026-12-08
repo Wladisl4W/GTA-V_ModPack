@@ -48,7 +48,7 @@ public static class ReloaderTests
     {
         string root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ReloaderPlugins");
         string directory = Path.Combine(root, "Plugins");
-        string logs = Path.Combine(directory, "_System", "Diagnostics", "Data", "Loader", "Logs");
+        string logs = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ReloaderPluginsData", "Plugins", "_System", "Diagnostics", "Data", "Loader", "Logs");
         Directory.CreateDirectory(directory);
         string file = Path.Combine(directory, "TestPlugin.cs");
         const string good = "public class TestPlugin { public bool Stopped; public void OnStart() {} public void OnTick() {} public void OnAbort() { Stopped = true; } }";

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -15,6 +15,9 @@ namespace ModPack.Prefabs
 public sealed partial class PrefabsPlugin : IGtaPlugin
 {
     private const int BallHash = unchecked((int)0xC00C3530);
+    private const int BowlingBallHash = 0x53724BB0;
+    private const int BowlingColorCount = 16;
+    private int _previewBallHash = BallHash;
     private const int Columns = 10;
     private const int Rows = 5;
     private const string RampModelName = "prop_skate_halfpipe";
@@ -67,7 +70,7 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
         wall.Activated += (s, e) =>
         {
             if (!IsSpoonerActive()) return;
-            Function.Call(Hash.REQUEST_MODEL, BallHash);
+            Function.Call(Hash.REQUEST_MODEL, _previewBallHash = BallHash);
             _preview = true;
             _previewStartedAt = Game.GameTime;
             _menu.Visible = false;
@@ -76,6 +79,20 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
                 : "~b~Наведи стенку. ~w~Enter или ; — разместить, Backspace — отмена.", 6000);
         };
         _menu.Add(wall);
+        var bowlingWall = new NativeItem("Предпросмотр стенки из боулинговых мячей",
+            "10 в ширину, 5 в высоту; каждый мяч получает случайный цвет.");
+        bowlingWall.Activated += (s, e) =>
+        {
+            if (!IsSpoonerActive()) return;
+            Function.Call(Hash.REQUEST_MODEL, _previewBallHash = BowlingBallHash);
+            _preview = true;
+            _previewStartedAt = Game.GameTime;
+            _menu.Visible = false;
+            GTA.UI.Screen.ShowSubtitle(CapturingPreset
+                ? "~b~Наведи стенку. ~w~Enter — запомнить место, Backspace — отмена."
+                : "~b~Наведи стенку. ~w~Enter или ; — разместить, Backspace — отмена.", 6000);
+        };
+        _menu.Add(bowlingWall);
         var rampStart = new NativeItem("Поставить горку", "Наведи на верхнюю точку; синяя точка — начало, красная — конец.");
         rampStart.Activated += (s, e) => BeginRampSelection();
         _menu.Add(rampStart);
@@ -157,8 +174,8 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
         flatForward.Normalize();
         _right = new Vector3(flatForward.Y, -flatForward.X, 0f);
 
-        if (!Function.Call<bool>(Hash.HAS_MODEL_LOADED, BallHash)) return;
-        Model model = new Model(BallHash);
+        if (!Function.Call<bool>(Hash.HAS_MODEL_LOADED, _previewBallHash)) return;
+        Model model = new Model(_previewBallHash);
         var dimensions = model.Dimensions;
         float diameter = Math.Max(dimensions.Item2.X - dimensions.Item1.X,
             Math.Max(dimensions.Item2.Y - dimensions.Item1.Y, dimensions.Item2.Z - dimensions.Item1.Z));
@@ -227,9 +244,9 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
             GTA.UI.Screen.ShowSubtitle("~y~Дождись окончания сборки предыдущей стенки.", 2500);
             return;
         }
-        if (!Function.Call<bool>(Hash.IS_MODEL_VALID, BallHash)) return;
-        Function.Call(Hash.REQUEST_MODEL, BallHash);
-        if (!Function.Call<bool>(Hash.HAS_MODEL_LOADED, BallHash))
+        if (!Function.Call<bool>(Hash.IS_MODEL_VALID, _previewBallHash)) return;
+        Function.Call(Hash.REQUEST_MODEL, _previewBallHash);
+        if (!Function.Call<bool>(Hash.HAS_MODEL_LOADED, _previewBallHash))
         {
             GTA.UI.Screen.ShowSubtitle("~y~Модель загружается, нажми ; ещё раз.", 2500);
             return;
@@ -242,9 +259,11 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
             for (int column = 0; column < Columns; column++)
             {
                 Vector3 pos = StagingPosition(column, row);
-                int handle = Function.Call<int>(Hash.CREATE_OBJECT_NO_OFFSET, BallHash, pos.X, pos.Y, pos.Z, false, false, false);
+                int handle = Function.Call<int>(Hash.CREATE_OBJECT_NO_OFFSET, _previewBallHash, pos.X, pos.Y, pos.Z, false, false, false);
                 if (handle == 0) throw new InvalidOperationException("Не удалось создать мяч " + created.Count);
                 Function.Call(Hash.FREEZE_ENTITY_POSITION, handle, true);
+                if (_previewBallHash == BowlingBallHash)
+                    Function.Call(Hash.SET_OBJECT_TINT_INDEX, handle, _random.Next(BowlingColorCount));
                 created.Add(handle);
             }
             int index = 0;
@@ -257,7 +276,7 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
                 Function.Call(Hash.SET_ENTITY_DYNAMIC, handle, true);
             }
             _pendingRelease.AddRange(created);
-            RememberBallWall(created);
+            RememberBallWall(created, _previewBallHash);
             _releaseIndex = 0;
             _releaseStartTime = Game.GameTime + 150;
             _preview = false;
@@ -277,7 +296,7 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
         }
         finally
         {
-            Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, BallHash);
+            Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, _previewBallHash);
         }
     }
 
@@ -286,11 +305,11 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
         if (!CapturingPreset) { SpawnWall(); return; }
         var placement = new PrefabPlacement
         {
-            Kind = "Balls", X = _placement.X, Y = _placement.Y, Z = _placement.Z,
+            Kind = _previewBallHash == BowlingBallHash ? "BowlingBalls" : "Balls", X = _placement.X, Y = _placement.Y, Z = _placement.Z,
             DirectionX = _right.X, DirectionY = _right.Y,
             Spacing = _spacing, Radius = _radius
         };
-        Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, BallHash);
+        Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, _previewBallHash);
         CompletePresetPlacement(placement);
     }
 
@@ -764,7 +783,7 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
         if (!_preview) return;
         _preview = false;
         _hasPlacement = false;
-        Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, BallHash);
+        Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED, _previewBallHash);
         if (CapturingPreset) CancelPresetPlacement();
     }
 }

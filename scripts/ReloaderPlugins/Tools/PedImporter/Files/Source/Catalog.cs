@@ -12,7 +12,10 @@ namespace ModPack.PedImporter
         public string Name { get; set; }
         public int Files { get; set; }
         public bool Streamed { get; set; }
+        public string PedType { get; set; }
         public string Status { get; set; }
+        public string ArchiveStatus { get; set; }
+        public string RegistrationStatus { get; set; }
         public string FavoriteStatus { get; set; }
         public bool Valid { get; set; }
     }
@@ -31,8 +34,10 @@ namespace ModPack.PedImporter
                 var missing = Required.Where(ext => !group.Any(f => Path.GetExtension(f).Equals(ext, StringComparison.OrdinalIgnoreCase))).ToArray();
                 bool streamed = Directory.GetDirectories(directory).Any(d => Path.GetFileName(d).Equals(group.Key, StringComparison.OrdinalIgnoreCase));
                 bool valid = missing.Length == 0 && group.All(f => new FileInfo(f).Length > 0);
-                result.Add(new PedModel { Name = group.Key, Files = group.Count(), Streamed = streamed,
-                    Valid = valid, Selected = valid, Status = missing.Length > 0 ? "Не хватает: " + string.Join(", ", missing) : valid ? "Готов" : "Пустой файл",
+                result.Add(new PedModel { Name = group.Key, Files = group.Count(), Streamed = streamed, PedType = "",
+                    Valid = valid, Selected = valid, Status = missing.Length > 0 ? "Не хватает: " + string.Join(", ", missing) : valid ? "Набор полный" : "Пустой файл",
+                    ArchiveStatus = valid ? "Не проверено" : "Недоступен",
+                    RegistrationStatus = valid ? "Не проверено" : "Недоступен",
                     FavoriteStatus = valid ? "Не проверено" : "Недоступен" });
             }
             return result;

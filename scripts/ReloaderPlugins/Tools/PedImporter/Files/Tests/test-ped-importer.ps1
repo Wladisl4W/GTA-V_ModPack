@@ -2,16 +2,12 @@
 $repo = (Split-Path (Split-Path (Split-Path (Split-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) -Parent) -Parent) -Parent) -Parent)
 [void][Reflection.Assembly]::LoadFrom((Join-Path $repo 'scripts\ReloaderPlugins\Tools\PedImporter\Files\Runtime\PedImporter.exe'))
 if ([ModPack.PedImporter.Catalog]::Hash('player_zero') -ne 225514697) { throw 'Hash mismatch' }
-if (![ModPack.PedImporter.EditorAutomation]::IsRebuildSuccess('Rebuild completed successfully!')) { throw 'Success not recognized' }
-foreach ($message in @('Rebuild failed', 'Rebuild not successful', 'Rebuild completed with errors', 'Completed', 'Unknown dialog')) {
-    if ([ModPack.PedImporter.EditorAutomation]::IsRebuildSuccess($message)) { throw "False success: $message" }
-}
 $root = Join-Path $env:TEMP ('PedImporterTest-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $root | Out-Null
 foreach ($ext in @('ydd','ytd','yft','ymt','extra')) { [IO.File]::WriteAllText((Join-Path $root "example.$ext"), 'test') }
 New-Item -ItemType Directory -Path (Join-Path $root 'example') | Out-Null
 $models = [ModPack.PedImporter.Catalog]::Scan($root)
-if ($models.Count -ne 1 -or !$models[0].Valid -or !$models[0].Streamed -or $models[0].Files -ne 5) { throw 'Grouping failed' }
+if ($models.Count -ne 1 -or !$models[0].Valid -or !$models[0].Streamed -or $models[0].Files -ne 5 -or $models[0].PedType -ne '') { throw 'Grouping failed' }
 New-Item -ItemType Directory -Path (Join-Path $root 'menyooStuff') | Out-Null
 [ModPack.PedImporter.Catalog]::UpdateFavoriteStatuses($root, $models)
 if ($models[0].FavoriteStatus -ne 'Будет добавлен') { throw 'New favorite status missing' }

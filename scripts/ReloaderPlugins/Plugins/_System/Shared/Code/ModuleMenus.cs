@@ -28,16 +28,13 @@ namespace ModPack.Core
         public static readonly ModuleMenuInfo VehiclePaint = new ModuleMenuInfo(
             "VehiclePaint", "Покраска машины", "I", "Цвета выбранной машины");
         public static readonly ModuleMenuInfo Misc = new ModuleMenuInfo(
-            "Misc", "Разное", "L", "Оружие, физика, животные, камера и обмен машин");
+            "Misc", "Разное", "L", "Оружие, физика, животные, камера, замедление и обмен машин");
         public static readonly ModuleMenuInfo Animations = new ModuleMenuInfo(
             "Animations", "Анимации педов", "Y", "Анимации выбранных педов в Object Spooner");
         public static readonly ModuleMenuInfo Prefabs = new ModuleMenuInfo(
             "Prefabs", "Заготовки", ";", "Стенка из мячей и горка в Object Spooner");
-        public static readonly ModuleMenuInfo SlowMo = new ModuleMenuInfo(
-            "SlowMo", "Замедление", "Mouse4", "Замедление и камера при удержании");
-
         public static readonly ModuleMenuInfo[] InCatalogOrder = {
-            Camera, Presets, Optimization, VehiclePaint, Misc, Animations, Prefabs, SlowMo
+            Camera, Presets, Optimization, VehiclePaint, Misc, Animations, Prefabs
         };
     }
 }

@@ -30,7 +30,7 @@ public class Reloader : Script
         Directory.CreateDirectory(_pluginsDir);
 
         string logDirectory = Path.Combine(
-            AppDomain.CurrentDomain.BaseDirectory, "ReloaderPlugins", "Plugins", "_System", "Diagnostics", "Data", "Loader", "Logs");
+            AppDomain.CurrentDomain.BaseDirectory, "ReloaderPluginsData", "Plugins", "_System", "Diagnostics", "Data", "Loader", "Logs");
         Directory.CreateDirectory(logDirectory);
         _logPath = Path.Combine(logDirectory, "Reloader.log");
         _errorsPath = Path.Combine(logDirectory, "compile_errors.txt");

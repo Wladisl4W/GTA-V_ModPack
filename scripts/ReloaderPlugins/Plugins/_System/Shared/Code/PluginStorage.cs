@@ -10,6 +10,7 @@ namespace ModPack.Core
         private static readonly Dictionary<string, string> Resolved = new Dictionary<string, string>();
         private static readonly object Sync = new object();
         private static string Root { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ReloaderPlugins"); } }
+        private static string DataRoot(string root) { return Path.Combine(Path.GetDirectoryName(root), "ReloaderPluginsData"); }
 
         public static string FilePath(string owner, string name)
         {
@@ -26,6 +27,8 @@ namespace ModPack.Core
                     return name == "RainbowPaintPresets.json" || name == "RainbowPaintPassengerModels.json"
                         ? Path.Combine("Templates", "Data") : Path.Combine("VehiclePaint", "Data");
                 case "SharkRider": return Path.Combine("Misc", "Data", "Wildlife");
+                case "SlowMo": return Path.Combine("Misc", "Data", "SlowMo");
+                case "VehicleSmoke": return Path.Combine("Misc", "Data", "VehicleSmoke");
                 case "RemoveDroppedPeds": return Path.Combine("Optimization", "Data", "Cleanup");
                 case "FrozenDynamic": return Path.Combine("Optimization", "Data", "PedControl");
                 case "MenyooStreamer": return Path.Combine("Optimization", "Data", "Streamer");
@@ -43,6 +46,8 @@ namespace ModPack.Core
                 case "ModdedCamera": return "Camera";
                 case "RainbowPaint": return "Paint";
                 case "SharkRider": return "Wildlife";
+                case "SlowMo": return "SlowMo";
+                case "VehicleSmoke": return "VehicleSmoke";
                 case "RemoveDroppedPeds": return "Cleanup";
                 case "FrozenDynamic": return "PedControl";
                 case "MenyooStreamer": return "Streamer";
@@ -56,7 +61,7 @@ namespace ModPack.Core
         internal static string ResolveMenuFile(string root, string owner, string name, string relativeDataRoot)
         {
             string category = name.EndsWith(".log", StringComparison.OrdinalIgnoreCase) ? "Logs" : "Settings";
-            string targetRoot = Path.Combine(root, "Plugins", relativeDataRoot);
+            string targetRoot = Path.Combine(DataRoot(root), "Plugins", relativeDataRoot);
             string target = Path.Combine(targetRoot, category, name);
             lock (Sync)
             {
@@ -64,7 +69,7 @@ namespace ModPack.Core
                 if (Resolved.TryGetValue(target, out cached)) return cached;
                 string oldModule = ModuleFor(owner);
                 var candidates = new List<string>();
-                var directories = new List<string> { Path.Combine(root, owner), root };
+                var directories = new List<string> { Path.Combine(root, "Plugins", relativeDataRoot, category), Path.Combine(root, owner), root };
                 if (oldModule != null)
                     directories.Insert(0, Path.Combine(root, "Plugins", oldModule, "Data", category));
                 try
@@ -90,9 +95,8 @@ namespace ModPack.Core
                 catch (Exception ex)
                 {
                     MigrationError(root, ex);
-                    string fallback = candidates.Count > 0 ? candidates[0] : target;
-                    Resolved[target] = fallback;
-                    return fallback;
+                    Resolved[target] = target;
+                    return target;
                 }
             }
         }
@@ -100,7 +104,7 @@ namespace ModPack.Core
         internal static string ResolveModuleFile(string root, string owner, string module, string name)
         {
             string category = name.EndsWith(".log", StringComparison.OrdinalIgnoreCase) ? "Logs" : "Settings";
-            string dataRoot = Path.Combine(root, "Plugins", module, "Data");
+            string dataRoot = Path.Combine(DataRoot(root), "Plugins", module, "Data");
             string target = Path.Combine(dataRoot, category, name);
             lock (Sync)
             {
@@ -111,7 +115,7 @@ namespace ModPack.Core
                 try
                 {
                     var files = new List<string>();
-                    foreach (string directory in new[] { Path.Combine(root, owner), root })
+                    foreach (string directory in new[] { Path.Combine(root, "Plugins", module, "Data", category), Path.Combine(root, owner), root })
                     {
                         if (!Directory.Exists(directory)) continue;
                         foreach (string file in Directory.GetFiles(directory))
@@ -124,14 +128,13 @@ namespace ModPack.Core
                         }
                     }
                     foreach (string file in files) Stage(file, Path.Combine(dataRoot, category, Path.GetFileName(file)), dataRoot);
-                    foreach (string file in files) File.Delete(file);
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
                     result = target;
                 }
                 catch (Exception ex)
                 {
                     MigrationError(root, ex);
-                    result = File.Exists(ownedOld) ? ownedOld : rootOld;
+                    result = target;
                 }
                 Resolved[target] = result;
                 return result;
@@ -140,7 +143,7 @@ namespace ModPack.Core
 
         internal static string ResolveFile(string root, string owner, string name)
         {
-            string target = Path.Combine(root, owner, name);
+            string target = Path.Combine(DataRoot(root), owner, name);
             lock (Sync)
             {
                 string result;
@@ -159,15 +162,14 @@ namespace ModPack.Core
                                 files.Add(file);
                         }
                     // Stage the whole family before deleting any original, including backups.
-                    foreach (string file in files) Stage(file, Path.Combine(root, owner, Path.GetFileName(file)), Path.Combine(root, owner));
-                    foreach (string file in files) File.Delete(file);
+                    foreach (string file in files) Stage(file, Path.Combine(DataRoot(root), owner, Path.GetFileName(file)), Path.Combine(DataRoot(root), owner));
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
                     result = target;
                 }
                 catch (Exception ex)
                 {
                     MigrationError(root, ex);
-                    result = old;
+                    result = target;
                 }
                 Resolved[target] = result;
                 return result;
@@ -181,7 +183,7 @@ namespace ModPack.Core
 
         internal static string ResolveModuleCameraPaths(string root)
         {
-            string target = Path.Combine(root, "Plugins", "Camera", "Data", "Paths");
+            string target = Path.Combine(DataRoot(root), "Plugins", "Camera", "Data", "Paths");
             lock (Sync)
             {
                 string result;
@@ -191,6 +193,7 @@ namespace ModPack.Core
                 {
                     var files = new List<string>();
                     foreach (string directory in new[] {
+                        Path.Combine(root, "Plugins", "Camera", "Data", "Paths"),
                         Path.Combine(root, "Plugins", "Camera", "Data", "Saves", "Paths"),
                         old, Path.Combine(root, "Paths") })
                     {
@@ -198,7 +201,7 @@ namespace ModPack.Core
                         foreach (string file in Directory.GetFiles(directory, "*", SearchOption.AllDirectories))
                         {
                             string relative = file.Substring(directory.Length + 1);
-                            Stage(file, Path.Combine(target, relative), Path.Combine(root, "Plugins", "Camera", "Data"));
+                            Stage(file, Path.Combine(target, relative), Path.Combine(DataRoot(root), "Plugins", "Camera", "Data"));
                             files.Add(file);
                         }
                     }
@@ -208,7 +211,7 @@ namespace ModPack.Core
                 catch (Exception ex)
                 {
                     MigrationError(root, ex);
-                    result = Directory.Exists(old) ? old : Path.Combine(root, "Paths");
+                    result = target;
                 }
                 Resolved[target] = result;
                 return result;
@@ -248,7 +251,16 @@ namespace ModPack.Core
             if (File.Exists(target))
             {
                 if (Equal(source, target)) return;
-                target = Path.Combine(ownerDirectory, "Legacy", Path.GetFileName(source) + "." + Guid.NewGuid().ToString("N"));
+                string hash;
+                using (var sha = SHA256.Create())
+                using (var stream = File.OpenRead(source))
+                    hash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
+                target = Path.Combine(ownerDirectory, "Legacy", Path.GetFileName(source) + "." + hash);
+                if (File.Exists(target))
+                {
+                    if (Equal(source, target)) return;
+                    throw new IOException("Legacy migration hash collision: " + source);
+                }
             }
             Directory.CreateDirectory(Path.GetDirectoryName(target));
             File.Copy(source, target, false);
@@ -259,7 +271,7 @@ namespace ModPack.Core
         {
             try
             {
-                string directory = Path.Combine(root, "Plugins", "_System", "Shared", "Data", "Logs");
+                string directory = Path.Combine(DataRoot(root), "Plugins", "_System", "Shared", "Data", "Logs");
                 Directory.CreateDirectory(directory);
                 ModPack.Core.BoundedLog.Append(Path.Combine(directory, "StorageMigration.log"), DateTime.Now.ToString("o") + " " + ex + Environment.NewLine);
             }

@@ -35,9 +35,9 @@ foreach ($owner in $owners.Keys) {
         } else {
             $targetRelative = Join-Path 'Settings' $relative
         }
-        $dataRoot = Join-Path $root (Join-Path 'Plugins' (Join-Path $owners[$owner] 'Data'))
+        $dataRoot = Join-Path (Join-Path $ScriptsDirectory 'ReloaderPluginsData') (Join-Path 'Plugins' (Join-Path $owners[$owner] 'Data'))
         $target = [IO.Path]::GetFullPath((Join-Path $dataRoot $targetRelative))
-        if (!$target.StartsWith($root + '\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Target escapes data root.' }
+        if (!$target.StartsWith([IO.Path]::GetFullPath($dataRoot).TrimEnd('\') + '\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Target escapes data root.' }
         if ((Test-Path -LiteralPath $target -PathType Leaf) -and (Get-FileHash -LiteralPath $target).Hash -ne $hash) {
             $target = Join-Path $dataRoot (Join-Path 'Legacy' ($relative.Replace('\','_') + '.' + $hash.Substring(0,12)))
         }

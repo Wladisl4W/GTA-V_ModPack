@@ -6,11 +6,15 @@ $version = '2.9.0'
 $expectedZipHash = 'C30F96D4C05CA74CA075EB5FDBCFBF08441498CA03328EB10FFF595B4A4ACD49'
 $data = Join-Path $env:LOCALAPPDATA 'ModPack\PedToProp'
 $dependencies = Join-Path $data ('Dependencies\' + $version)
-$ready = Join-Path $dependencies 'ready.txt'
-if (Test-Path -LiteralPath $ready) { Write-Output 'Sollumz 2.9.0 already configured.'; exit 0 }
 if (-not (Test-Path -LiteralPath $BlenderExe -PathType Leaf)) { throw 'blender.exe not found.' }
-$python = Join-Path (Split-Path -Parent $BlenderExe) '5.2\python\bin\python.exe'
-if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw 'Blender 5.2 with Python 3.13 is required.' }
+$blenderVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($BlenderExe)
+if ($blenderVersion.ProductMajorPart -lt 5) { throw 'Blender 5 with embedded Python is required.' }
+$python = Join-Path (Split-Path -Parent $BlenderExe) ("{0}.{1}\python\bin\python.exe" -f $blenderVersion.ProductMajorPart,$blenderVersion.ProductMinorPart)
+if (-not (Test-Path -LiteralPath $python -PathType Leaf)) { throw "Blender's embedded Python is missing: $python" }
+$required = @('ready.txt','addon\sollumz\__init__.py','lib\szio\__init__.py','lib\pymateria\__init__.py')
+if (-not @($required | Where-Object { -not (Test-Path -LiteralPath (Join-Path $dependencies $_) -PathType Leaf) }).Count) {
+    Write-Output 'Sollumz 2.9.0 already configured.'; exit 0
+}
 New-Item -ItemType Directory -Path $data -Force | Out-Null
 $stage = Join-Path $data ('setup-' + [guid]::NewGuid().ToString('N'))
 $resolvedData = [IO.Path]::GetFullPath($data).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
@@ -45,8 +49,19 @@ try {
     Remove-Item -LiteralPath $expanded -Recurse -Force
     $parent = Split-Path -Parent $dependencies
     New-Item -ItemType Directory -Path $parent -Force | Out-Null
-    if (Test-Path -LiteralPath $dependencies) { throw 'Unverified dependency folder already exists.' }
-    Move-Item -LiteralPath $stage -Destination $dependencies
+    $previous = $null
+    if (Test-Path -LiteralPath $dependencies) {
+        $previous = Join-Path $parent ('2.9.0.incomplete-' + [guid]::NewGuid().ToString('N'))
+        Move-Item -LiteralPath $dependencies -Destination $previous
+    }
+    try { Move-Item -LiteralPath $stage -Destination $dependencies }
+    catch {
+        if ($previous -and -not (Test-Path -LiteralPath $dependencies)) {
+            Move-Item -LiteralPath $previous -Destination $dependencies
+        }
+        throw
+    }
+    if ($previous) { Write-Output "Previous incomplete dependencies preserved: $previous" }
     Write-Output 'PEDTOPROP_SETUP_COMPLETE'
 } finally {
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }

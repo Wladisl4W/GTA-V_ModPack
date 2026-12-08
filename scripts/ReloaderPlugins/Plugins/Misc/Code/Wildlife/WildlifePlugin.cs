@@ -275,7 +275,7 @@ namespace ModPack.Wildlife
                 Ped player = Game.Player.Character;
                 DevelopmentDiagnostics.State("Shark", _state.ToString());
                 _crocodile.Update(player);
-                UpdateCrocodileHotkey(player);
+                // Mouse5 is reserved for the vehicle smoke screen.
                 if (_control.Held && !_control.Valid)
                 {
                     DevelopmentDiagnostics.Event("Shark", "Stopped: player died or changed");

@@ -29,8 +29,45 @@ namespace ModPack.Camera
         private float _currentSpeedMult = 1.0f;
         private long _lastFrameMs = 0;
         private int _startNodeIndex = 0;
+        private int _startDelayMs;
+        private long _startHoldUntilMs;
         private Vector3 _previousPos;
         private Timer _renderSceneTimer;
+        private Vector3 _lastStreamingFocusPos;
+        private long _lastStreamingFocusMs;
+        private bool _hdAreaActive;
+        private bool _depthOfFieldEnabled;
+        private bool _hasDofTarget;
+        private float _dofDistance;
+        private float _targetDofDistance;
+        private long _lastDofRayMs;
+        private long _lastDofUpdateMs;
+        private int _dofStrength = 100;
+        private int _dofWidth = 8;
+        private int _dofFocusSpeed = 90;
+        private int _dofMaxDistance = 300;
+        private int _dofOffset = 50;
+        private bool _dofBlurForeground = true;
+        public void ConfigureDepthOfField(int strength, int width, int focusSpeed,
+            int maxDistance, int offset, bool blurForeground)
+        {
+            _dofStrength = strength;
+            _dofWidth = width;
+            _dofFocusSpeed = focusSpeed;
+            _dofMaxDistance = maxDistance;
+            _dofOffset = offset;
+            _dofBlurForeground = blurForeground;
+            _lastDofRayMs = 0;
+        }
+        public bool DepthOfFieldEnabled
+        {
+            get { return _depthOfFieldEnabled; }
+            set
+            {
+                _depthOfFieldEnabled = value;
+                if (!value) ResetDepthOfField();
+            }
+        }
 
         public GTA.Camera MainCamera
         {
@@ -136,7 +173,7 @@ namespace ModPack.Camera
                     throw new Exception("Camera creation failed");
 
                 _nodes = new List<Tuple<Vector3, Vector3>>();
-                _renderSceneTimer = new Timer(5000);
+                _renderSceneTimer = new Timer(200);
                 _renderSceneTimer.Start();
             }
             catch (Exception ex)
@@ -150,7 +187,7 @@ namespace ModPack.Camera
                     _mainCamera = new GTA.Camera(fallbackHandle);
                     _interpolator = new CameraInterpolator();
                     _nodes = new List<Tuple<Vector3, Vector3>>();
-                    _renderSceneTimer = new Timer(5000);
+                    _renderSceneTimer = new Timer(200);
                     _renderSceneTimer.Start();
                     Logger.Warn("Using fallback DEFAULT_SPLINE_CAMERA");
                 }
@@ -169,7 +206,11 @@ namespace ModPack.Camera
                     Function.Call(Hash.RENDER_SCRIPT_CAMS, true, 0, 0, false, false);
                     if (_interpolator != null)
                     {
+                        _interpolator.SetStartNodeIndex(_startNodeIndex);
                         _interpolator.Start();
+                        _startNodeIndex = 0;
+                        _startHoldUntilMs = Utils.NowMs() + _startDelayMs;
+                        _startDelayMs = 0;
                         _lastFrameMs = Utils.NowMs();
                         Logger.Info("Interpolator playback STARTED");
                     }
@@ -203,6 +244,8 @@ namespace ModPack.Camera
             try
             {
                 if (HasControl != null && HasControl()) CameraRenderer.ClearFocus();
+                ClearStreamingHdArea();
+                ResetDepthOfField();
                 if (_renderSceneTimer != null)
                 {
                     try { _renderSceneTimer.Stop(); } catch { }
@@ -525,6 +568,11 @@ namespace ModPack.Camera
             _startNodeIndex = Math.Max(0, index);
         }
 
+        public void SetStartDelayMs(int delayMs)
+        {
+            _startDelayMs = Math.Max(0, delayMs);
+        }
+
         public void RestartInterpolator()
         {
             try
@@ -587,7 +635,7 @@ namespace ModPack.Camera
         public void EnterCameraView(Vector3 position)
         {
             _mainCamera.Position = position;
-            _startNodeIndex = 0;
+            _lastStreamingFocusMs = 0;
             if (_nodes.Count >= 2)
             {
                 try
@@ -611,6 +659,8 @@ namespace ModPack.Camera
         public void ExitCameraView()
         {
             CameraRenderer.ClearFocus();
+            ClearStreamingHdArea();
+            ResetDepthOfField();
             _fadeMachine.StartFadeOutExit(1200);
         }
 
@@ -666,6 +716,7 @@ namespace ModPack.Camera
                             _mainCamera.Rotation = _nodes[_previewNodeIndex].Item2;
                             _mainCamera.FieldOfView = GetNodeFov(_previewNodeIndex);
                             _previousPos = _mainCamera.Position;
+                            UpdateDepthOfField(now);
                             UpdateRenderScene();
                             return;
                         }
@@ -673,6 +724,7 @@ namespace ModPack.Camera
                         frameDelta = 0;
                     }
                 }
+                if (now < _startHoldUntilMs) frameDelta = 0;
                 _interpolator.Advance(frameDelta);
                 _interpolator.UpdateAt(_interpolator.ElapsedMs, out interpPos, out interpRot, out interpFov);
 
@@ -681,12 +733,66 @@ namespace ModPack.Camera
                 _mainCamera.FieldOfView = interpFov;
                 _previousPos = _mainCamera.Position;
 
+                UpdateDepthOfField(now);
                 UpdateRenderScene();
             }
             catch (Exception ex)
             {
                 Logger.Error(ex, "UpdateWithInterpolator: Critical error");
             }
+        }
+
+        private void UpdateDepthOfField(long now)
+        {
+            if (!_depthOfFieldEnabled) return;
+            try
+            {
+                if (_lastDofRayMs == 0 || now - _lastDofRayMs >= 100)
+                {
+                    _lastDofRayMs = now;
+                    RaycastResult hit = World.Raycast(_mainCamera.Position,
+                        _mainCamera.Position + _mainCamera.Direction * _dofMaxDistance,
+                        IntersectFlags.Map | IntersectFlags.Objects | IntersectFlags.Vehicles | IntersectFlags.Peds,
+                        Game.Player.Character);
+                    _hasDofTarget = hit.DidHit;
+                    if (_hasDofTarget)
+                    {
+                        _targetDofDistance = Math.Max(1f, (hit.HitPosition - _mainCamera.Position).Length()
+                            + (_dofOffset - 50) * 0.1f);
+                        if (_lastDofUpdateMs == 0) _dofDistance = _targetDofDistance;
+                    }
+                }
+
+                if (_hasDofTarget)
+                {
+                    long elapsed = _lastDofUpdateMs == 0 ? 0 : Math.Max(0, Math.Min(250, now - _lastDofUpdateMs));
+                    float blend = 1f - (float)Math.Exp(-elapsed / (1000f - _dofFocusSpeed * 9f));
+                    _dofDistance += (_targetDofDistance - _dofDistance) * blend;
+                    float halfRange = Math.Max(0.25f, _dofDistance * _dofWidth / 100f);
+                    Function.Call(Hash.SET_CAM_NEAR_DOF, _mainCamera.Handle,
+                        _dofBlurForeground ? Math.Max(0.1f, _dofDistance - halfRange) : 0.1f);
+                    Function.Call(Hash.SET_CAM_FAR_DOF, _mainCamera.Handle, _dofDistance + halfRange);
+                }
+                Function.Call(Hash.SET_CAM_USE_SHALLOW_DOF_MODE, _mainCamera.Handle, true);
+                Function.Call(Hash.SET_CAM_DOF_STRENGTH, _mainCamera.Handle,
+                    _hasDofTarget ? _dofStrength / 100f : 0f);
+                Function.Call(Hash.SET_USE_HI_DOF);
+                _lastDofUpdateMs = now;
+            }
+            catch (Exception ex) { Logger.Debug("UpdateDepthOfField warning: " + ex.Message); }
+        }
+
+        private void ResetDepthOfField()
+        {
+            _hasDofTarget = false;
+            _lastDofRayMs = _lastDofUpdateMs = 0;
+            if (_mainCamera == null || !_mainCamera.Exists()) return;
+            try
+            {
+                Function.Call(Hash.SET_CAM_DOF_STRENGTH, _mainCamera.Handle, 0f);
+                Function.Call(Hash.SET_CAM_USE_SHALLOW_DOF_MODE, _mainCamera.Handle, false);
+            }
+            catch (Exception ex) { Logger.Debug("ResetDepthOfField warning: " + ex.Message); }
         }
 
         private void UpdateRenderScene()
@@ -699,20 +805,31 @@ namespace ModPack.Camera
                     return;
                 }
                 // Не трогаем фокус стриминга пока идёт выходной фейд: ExitCameraView
-                // уже сделал CLEAR_FOCUS, повторный SET_FOCUS_AREA вернул бы залипание.
+                // уже сделал CLEAR_FOCUS, повторный SET_FOCUS_POS_AND_VEL вернул бы залипание.
                 if (_fadeMachine != null && (_fadeMachine.State == FadeState.FadingOutExit || _fadeMachine.State == FadeState.Deactivating))
                     return;
 
                 bool shouldRender = _renderSceneTimer.Enabled && _renderSceneTimer.Check();
                 if (shouldRender)
                 {
-                    // Стриминг держим на игроке (он телепортируется за камерой),
-                    // а не на свободной камере — иначе мир вокруг игрока выгружается.
-                    Ped player = Game.Player.Character;
-                    if (player != null && player.Exists())
-                        CameraRenderer.UpdateFocusArea(player.Position);
-                    else
-                        CameraRenderer.UpdateFocusArea(_mainCamera.Position);
+                    long now = Utils.NowMs();
+                    Vector3 position = _mainCamera.Position;
+                    Vector3 velocity = Vector3.Zero;
+                    if (_lastStreamingFocusMs > 0 && now > _lastStreamingFocusMs)
+                    {
+                        velocity = (position - _lastStreamingFocusPos) * (1000f / (now - _lastStreamingFocusMs));
+                        if (velocity.Length() > 60f) velocity = velocity.Normalized * 60f;
+                    }
+                    CameraRenderer.UpdateFocusArea(position, velocity);
+                    if (velocity.Length() > 15f)
+                    {
+                        Vector3 ahead = position + velocity * 0.75f;
+                        CameraRenderer.UpdateHdArea(ahead, 80f);
+                        _hdAreaActive = true;
+                    }
+                    else ClearStreamingHdArea();
+                    _lastStreamingFocusPos = position;
+                    _lastStreamingFocusMs = now;
                     _renderSceneTimer.Reset();
                 }
             }
@@ -720,6 +837,14 @@ namespace ModPack.Camera
             {
                 Logger.Error(ex, "UpdateRenderScene: Error");
             }
+        }
+
+        private void ClearStreamingHdArea()
+        {
+            if (!_hdAreaActive) return;
+            try { CameraRenderer.ClearHdArea(); }
+            catch (Exception ex) { Logger.Debug("ClearHdArea warning: " + ex.Message); }
+            _hdAreaActive = false;
         }
     }
 

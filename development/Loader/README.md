@@ -14,7 +14,7 @@
 
 ## Данные
 
-Журнал и ошибки компиляции: `scripts/ReloaderPlugins/Plugins/Loader/Data/Logs/Reloader.log` и `compile_errors.txt`. Пользовательских настроек нет.
+Журнал и ошибки компиляции: `scripts/ReloaderPluginsData/Plugins/Loader/Data/Logs/Reloader.log` и `compile_errors.txt`. Пользовательских настроек нет.
 
 ## Зависимости и ограничения
 

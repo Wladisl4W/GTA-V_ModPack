@@ -1,5 +1,5 @@
 // Общий троттлинг-логгер для плагинов без собственного лога.
-// Пишет в scripts\ReloaderPlugins\PluginErrors.log.
+// Пишет в scripts\ReloaderPluginsData\Plugins\_System\Shared\Data\Logs\PluginErrors.log.
 // Один и тот же источник ошибки логируется не чаще 1 раза в 3 секунды,
 // чтобы кадровые исключения не спамили диск.
 using System;

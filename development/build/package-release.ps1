@@ -28,6 +28,7 @@ $files = @(Get-ChildItem -LiteralPath $modules -File -Recurse |
     Where-Object {
         $relativePath = $_.FullName.Substring($modules.Length + 1)
         $relativePath -notmatch '(^|[\\/])(bin|obj)([\\/]|$)' -and
+        $relativePath -notmatch '^ReloaderPluginsData[\\/]' -and
         $relativePath -notmatch '^ReloaderPlugins[\\/]Plugins[\\/]Misc[\\/]Assets[\\/]Wildlife[\\/]Sounds[\\/]'
     })
 if (!$files.Count) { throw 'modules is empty.' }

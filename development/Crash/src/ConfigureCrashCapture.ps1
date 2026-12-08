@@ -17,7 +17,7 @@ if (!(Test-Path -LiteralPath $ScriptsDirectory -PathType Container)) {
     throw "Scripts folder not found: $ScriptsDirectory"
 }
 
-$root = Join-Path $ScriptsDirectory 'ReloaderPlugins\Plugins\_System\Diagnostics\Data\Crash'
+$root = Join-Path $ScriptsDirectory 'ReloaderPluginsData\Plugins\_System\Diagnostics\Data\Crash'
 $toolFolder = Join-Path $root 'Tools'
 $tool = Join-Path $toolFolder 'procdump64.exe'
 $enabled = Join-Path $root 'CrashCapture.enabled'

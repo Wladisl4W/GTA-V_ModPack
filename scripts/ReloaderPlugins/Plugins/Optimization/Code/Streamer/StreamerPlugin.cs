@@ -229,8 +229,8 @@ namespace ModPack.Streamer
             }
             catch
             {
-                DataDirectory = "ReloaderPlugins/Plugins/Optimization/Data/Streamer/Logs";
-                _configPath = "ReloaderPlugins/MenyooStreamer/MenyooStreamer.ini";
+                DataDirectory = "ReloaderPluginsData/Plugins/Optimization/Data/Streamer/Logs";
+                _configPath = "ReloaderPluginsData/Plugins/Optimization/Data/Streamer/Settings/MenyooStreamer.ini";
             }
         }
 

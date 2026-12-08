@@ -347,6 +347,9 @@ namespace ModPack.Camera
                             SetRotation(new Vector3(rot.X, rot.Y + rollDelta, rot.Z));
                         }
 
+                        if (!fadingOut && GTA.UI.Screen.IsFadedIn)
+                            RenderFramingGuides();
+
                         // Подсказку управления рисуем КАЖДЫЙ кадр: scaleform держится на
                         // экране только пока вызывается Render2D() каждый тик, иначе он
                         // мигает (пропадает между редкими перерисовками).
@@ -382,6 +385,43 @@ namespace ModPack.Camera
             Vector3 scale3D = new Vector3(2f, 2f, 2f);
             Color yellow = Color.Yellow;
             DrawMarker(20, position, worldDown, rotation, scale3D, yellow, true, false, false);
+        }
+
+        private static void RenderFramingGuides()
+        {
+            Size resolution = GTA.UI.Screen.Resolution;
+            if (resolution.Width <= 0 || resolution.Height <= 0) return;
+            float uiPixel = Math.Max(1f, resolution.Height / 1080f);
+            float px = uiPixel / resolution.Width;
+            float py = uiPixel / resolution.Height;
+
+            // Thirds grid for framing; a dark edge keeps thin lines visible on bright scenes.
+            for (int i = 1; i <= 2; i++)
+            {
+                float third = i / 3f;
+                DrawOutlinedGuide(third, 0.5f, px, 1f, px, py, 80);
+                DrawOutlinedGuide(0.5f, third, 1f, py, px, py, 80);
+            }
+
+            // A small fixed reticle marks the exact direction of the camera.
+            float gapX = 4f * px;
+            float gapY = 4f * py;
+            float armX = 10f * px;
+            float armY = 10f * py;
+            DrawOutlinedGuide(0.5f - gapX - armX / 2f, 0.5f, armX, py, px, py, 220);
+            DrawOutlinedGuide(0.5f + gapX + armX / 2f, 0.5f, armX, py, px, py, 220);
+            DrawOutlinedGuide(0.5f, 0.5f - gapY - armY / 2f, px, armY, px, py, 220);
+            DrawOutlinedGuide(0.5f, 0.5f + gapY + armY / 2f, px, armY, px, py, 220);
+            DrawOutlinedGuide(0.5f, 0.5f, 2f * px, 2f * py, px, py, 220);
+        }
+
+        private static void DrawOutlinedGuide(float x, float y, float width, float height,
+            float px, float py, int opacity)
+        {
+            Function.Call(Hash.DRAW_RECT, x, y, width + 2f * px, height + 2f * py,
+                0, 0, 0, Math.Min(170, opacity));
+            Function.Call(Hash.DRAW_RECT, x, y, width, height,
+                255, 255, 255, opacity);
         }
 
         private void DrawMarker(int type, Vector3 position, Vector3 direction, Vector3 rotation, Vector3 scale3D, Color color, bool animate, bool faceCam, bool rotate)

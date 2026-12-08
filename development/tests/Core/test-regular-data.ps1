@@ -32,7 +32,7 @@ try {
         'Plugins/Core/Data/Logs/PluginErrors.log'='errors'
     }
     foreach ($name in $targets.Keys) {
-        if ([IO.File]::ReadAllText((Join-Path $root $name)) -ne $targets[$name]) { throw "Wrong migrated contents: $name" }
+        if ([IO.File]::ReadAllText((Join-Path $scripts (Join-Path 'ReloaderPluginsData' $name))) -ne $targets[$name]) { throw "Wrong migrated contents: $name" }
     }
     foreach ($name in $files.Keys) { if (Test-Path -LiteralPath (Join-Path $root $name)) { throw "Old file remains: $name" } }
     & $migration -ScriptsDirectory $scripts -BackupDirectory $backup -Apply | Out-Null

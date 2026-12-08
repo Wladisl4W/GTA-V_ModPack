@@ -58,8 +58,11 @@ foreach ($module in $manifest.modules) {
     elseif ($module.kind -eq 'tool') { "- ``scripts/ReloaderPlugins/Tools/$($module.id)/Files/Source``" }
     else { "- ``scripts/ReloaderPlugins/Plugins``" }
     $dataLines = if ($module.data.Count) {
-        @($module.data | ForEach-Object { "- ``scripts/ReloaderPlugins/$_``" }) -join "`n"
-    } else { '- Постоянных данных в `ReloaderPlugins` нет.' }
+        @($module.data | ForEach-Object {
+            $path = if ($_.StartsWith('ReloaderPluginsData/')) { $_ } else { "ReloaderPlugins/$_" }
+            "- ``scripts/$path``"
+        }) -join "`n"
+    } else { '- Постоянных данных нет.' }
     $key = if ($module.key) { $module.key } else { 'Нет отдельной клавиши.' }
     $body = @"
 # $($module.name) ($($module.id))

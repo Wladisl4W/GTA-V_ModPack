@@ -12,7 +12,7 @@ $game = Split-Path $ScriptsDirectory -Parent
 if (!(Test-Path -LiteralPath (Join-Path $game 'GTA5.exe') -PathType Leaf)) {
     throw 'Run this installer from GTA V\scripts\ReloaderPlugins\Plugins\_System\Diagnostics\Tools.'
 }
-$root = Join-Path $ScriptsDirectory 'ReloaderPlugins\Plugins\_System\Diagnostics\Data\Crash'
+$root = Join-Path $ScriptsDirectory 'ReloaderPluginsData\Plugins\_System\Diagnostics\Data\Crash'
 $dumpFolder = Join-Path $root 'CrashDumps\SilentExit'
 $backup = Join-Path $root 'SilentExitRegistryBackup.json'
 $flagKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\GTA5.exe'
@@ -25,7 +25,7 @@ $admin = (New-Object Security.Principal.WindowsPrincipal($identity)).IsInRole([S
 if (!$admin) {
     $args = @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"' + $PSCommandPath + '"'),
         '-State',$State,'-ScriptsDirectory',('"' + $ScriptsDirectory + '"'))
-    $process = Start-Process powershell.exe -ArgumentList $args -Verb RunAs -Wait -PassThru
+    $process = Start-Process powershell.exe -ArgumentList $args -Verb RunAs -WindowStyle Hidden -Wait -PassThru
     if ($process.ExitCode -ne 0) { throw "Silent exit setup failed (exit $($process.ExitCode))." }
     return
 }

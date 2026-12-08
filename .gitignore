@@ -11,6 +11,7 @@ development/config/modpack.local.json
 development/.local/
 development/.build/
 /ScriptHookV.log
+/scripts/ReloaderPluginsData/
 # Local game media: provenance and redistribution rights are not confirmed.
 /development/assets/models/
 /development/!PEDS/

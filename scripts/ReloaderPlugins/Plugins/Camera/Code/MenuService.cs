@@ -20,6 +20,7 @@ namespace ModPack.Camera.Services
         private NativeMenu _resetConfirmMenu;
         private NativeMenu _overwriteMenu;
         private NativeMenu _randomPathsMenu;
+        private NativeMenu _blurMenu;
         private NativeItem _overwriteItem;
         private readonly HashSet<string> _randomSelection = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly Random _random = new Random();
@@ -31,6 +32,13 @@ namespace ModPack.Camera.Services
         private NativeItem _resetItem;
         private NativeItem _editNodesItem;
         private NativeCheckboxItem _followCameraCheckbox;
+        private NativeCheckboxItem _depthOfFieldCheckbox;
+        private NativeCheckboxItem _blurForegroundCheckbox;
+        private NativeSliderItem _blurStrengthSlider;
+        private NativeSliderItem _focusWidthSlider;
+        private NativeSliderItem _focusSpeedSlider;
+        private NativeSliderItem _focusDistanceSlider;
+        private NativeSliderItem _focusOffsetSlider;
 
         private NativeListItem<string> _speedListItem;
         private NativeListItem<string> _followDurationListItem;
@@ -100,6 +108,7 @@ namespace ModPack.Camera.Services
             _randomPathsMenu = new NativeMenu("Случайная пролётка", "Выберите 2-10 путей");
             CreateNodeEditorMenu();
             _nodesMenu = new NativeMenu("Узлы", "Создание и редактирование");
+            CreateBlurMenu();
             CreateMainMenu();
             CreateConfirmationMenus();
 
@@ -116,7 +125,12 @@ namespace ModPack.Camera.Services
                     ClearNodeUndo();
                     _lastSelectedNodeIndex = editedNodeIndex;
                     RefreshNodeEditorMenu();
-                    NodeEditorMenu.Visible = true;
+                    if (editedNodeIndex >= 0 && editedNodeIndex < _nodeSubMenus.Count)
+                    {
+                        _nodeSubMenus[editedNodeIndex].SelectedIndex = 4;
+                        _nodeSubMenus[editedNodeIndex].Visible = true;
+                    }
+                    else NodeEditorMenu.Visible = true;
                 }
                 catch (Exception ex)
                 {
@@ -129,6 +143,7 @@ namespace ModPack.Camera.Services
             ActivePool.Add(FollowOptionsMenu);
             ActivePool.Add(SavedPathsMenu);
             ActivePool.Add(_randomPathsMenu);
+            ActivePool.Add(_blurMenu);
             ActivePool.Add(NodeEditorMenu);
             ActivePool.Add(_nodesMenu);
             ActivePool.Add(_resetConfirmMenu);
@@ -265,6 +280,7 @@ namespace ModPack.Camera.Services
             SavedPathsMenu.Visible = false;
             _randomPathsMenu.Visible = false;
             _nodesMenu.Visible = false;
+            _blurMenu.Visible = false;
             FollowOptionsMenu.Visible = false;
             MainMenu.Visible = true;
         }
@@ -503,6 +519,13 @@ namespace ModPack.Camera.Services
                     return true;
                 }
 
+                if (_blurMenu.Visible)
+                {
+                    _blurMenu.Visible = false;
+                    MainMenu.Visible = true;
+                    return true;
+                }
+
                 if (_nodesMenu.Visible)
                 {
                     _nodesMenu.Visible = false;
@@ -518,7 +541,7 @@ namespace ModPack.Camera.Services
 
                 if (_cameraService.IsSelectorActive)
                 {
-                    _cameraService.ExitPointSelector();
+                    _cameraService.CancelPointSelector();
                     return true;
                 }
 
@@ -722,7 +745,57 @@ namespace ModPack.Camera.Services
             _speedListItem.ItemChanged += OnSpeedChanged;
             MainMenu.Add(_speedListItem);
 
+            NativeItem blurItem = new NativeItem("~b~Размытие", "Глубина резкости и настройки фокуса");
+            blurItem.Activated += delegate { MainMenu.Visible = false; _blurMenu.Visible = true; };
+            MainMenu.Add(blurItem);
 
+
+        }
+
+        private void CreateBlurMenu()
+        {
+            _blurMenu = new NativeMenu("Размытие", "Настройки глубины резкости");
+            _depthOfFieldCheckbox = new NativeCheckboxItem("Глубина резкости",
+                "Фокус на объекте в центре кадра во время пролётки", _cameraService.DepthOfFieldEnabled);
+            _depthOfFieldCheckbox.CheckboxChanged += (s, e) =>
+                _cameraService.DepthOfFieldEnabled = _depthOfFieldCheckbox.Checked;
+            _blurMenu.Add(_depthOfFieldCheckbox);
+
+            _blurStrengthSlider = new NativeSliderItem("Сила размытия",
+                "0 — нет размытия, 100 — максимальная сила", 100, _cameraService.DofStrength);
+            _focusWidthSlider = new NativeSliderItem("Ширина зоны резкости",
+                "Процент расстояния до объекта; больше — шире резкая зона", 50, _cameraService.DofWidth);
+            _focusSpeedSlider = new NativeSliderItem("Скорость фокуса",
+                "0 — плавно, 100 — быстро переводит резкость", 100, _cameraService.DofFocusSpeed);
+            _focusDistanceSlider = new NativeSliderItem("Дальность луча (м)",
+                "Как далеко искать объект в центре кадра", 500, _cameraService.DofMaxDistance);
+            _focusOffsetSlider = new NativeSliderItem("Смещение фокуса",
+                "50 — точно на объекте; меньше — ближе, больше — дальше (до 5 м)",
+                100, _cameraService.DofOffset);
+            _blurForegroundCheckbox = new NativeCheckboxItem("Размывать передний план",
+                "Размывать объекты перед точкой фокуса", _cameraService.DofBlurForeground);
+
+            _blurStrengthSlider.ValueChanged += (s, e) => SaveBlurSettings();
+            _focusWidthSlider.ValueChanged += (s, e) => SaveBlurSettings();
+            _focusSpeedSlider.ValueChanged += (s, e) => SaveBlurSettings();
+            _focusDistanceSlider.ValueChanged += (s, e) => SaveBlurSettings();
+            _focusOffsetSlider.ValueChanged += (s, e) => SaveBlurSettings();
+            _blurForegroundCheckbox.CheckboxChanged += (s, e) => SaveBlurSettings();
+            _blurMenu.Add(_blurStrengthSlider);
+            _blurMenu.Add(_focusWidthSlider);
+            _blurMenu.Add(_focusSpeedSlider);
+            _blurMenu.Add(_focusDistanceSlider);
+            _blurMenu.Add(_focusOffsetSlider);
+            _blurMenu.Add(_blurForegroundCheckbox);
+        }
+
+        private void SaveBlurSettings()
+        {
+            if (_focusWidthSlider.Value < 1) _focusWidthSlider.Value = 1;
+            if (_focusDistanceSlider.Value < 10) _focusDistanceSlider.Value = 10;
+            _cameraService.ConfigureDepthOfField(_blurStrengthSlider.Value, _focusWidthSlider.Value,
+                _focusSpeedSlider.Value, _focusDistanceSlider.Value, _focusOffsetSlider.Value,
+                _blurForegroundCheckbox.Checked);
         }
 
         private void CreateConfirmationMenus()

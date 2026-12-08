@@ -353,6 +353,7 @@ namespace ModPack.Paint
 
             // Индикатор над машиной, на которую смотришь
             DrawAimedMarker();
+            DrawPresetLiveryMarkers();
 
             // Метка выделения живёт, пока открыто меню
             if (!IsAnyMenuVisible() && _highlightBlip != null && _highlightBlip.Exists())
