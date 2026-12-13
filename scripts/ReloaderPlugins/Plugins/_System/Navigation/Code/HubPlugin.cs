@@ -22,11 +22,13 @@ namespace ModPack.Hub
             Add(_modes, "Оружие и физика", "Weapons");
             Add(_modes, "Животные", "Wildlife");
             Add(_modes, "Дымовая завеса", "VehicleSmoke");
+            Add(_modes, "Случайная покраска своей машины", "QuickPresetPaint");
             Add(_modes, "Следование камеры", "CameraFollow");
             Add(_modes, "Замедление", "SlowMo");
             Add(_modes, "Обмен моделей машин", "VehicleSwap");
             Add(_optimization, "Стриминг педов", "Streamer");
             Add(_optimization, "Стриминг префабов", "PrefabStreamer");
+            Add(_optimization, "Детализация и тени", "PedLod");
             Add(_optimization, "Удаление упавших педов", "Cleanup");
             Add(_optimization, "Заморозка/Разморозка", "PedControl");
             _pool.Add(_modes);

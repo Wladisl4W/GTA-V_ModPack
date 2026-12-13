@@ -36,6 +36,8 @@ try {
     [IO.File]::WriteAllText($metadata,'<CPedModelInfo__InitDataList><InitDatas><Item><Name>template</Name><Pedtype>CIVFEMALE</Pedtype><ClipDictionaryName>move_f@generic</ClipDictionaryName><IsStreamedGfx value="true"/></Item></InitDatas></CPedModelInfo__InitDataList>')
     [IO.File]::WriteAllText($favorites,'<FavouritePeds/>')
     $outer = [CodeWalker.GameFiles.RpfFile]::CreateNew($archiveDir,'dlc.rpf',[CodeWalker.GameFiles.RpfEncryption]::OPEN)
+    $app = '<CDataFileMgr__ContentsOfDataFileXml><dataFiles><Item><filename>o_addonpeds:/peds.rpf</filename><fileType>PEDSTREAM_FILE</fileType></Item><Item><filename>user:/UserMods/ap_m.xml</filename><fileType>PED_METADATA_FILE</fileType></Item></dataFiles></CDataFileMgr__ContentsOfDataFileXml>'
+    [void][CodeWalker.GameFiles.RpfFile]::CreateFile($outer.Root,'appdata.xml',[Text.Encoding]::UTF8.GetBytes($app),$false)
     [void][CodeWalker.GameFiles.RpfFile]::CreateNew($outer.Root,'peds.rpf',[CodeWalker.GameFiles.RpfEncryption]::OPEN)
     $archive = Join-Path $archiveDir 'dlc.rpf'
     $nameA = 'codex_test_a_' + [guid]::NewGuid().ToString('N').Substring(0,8)
@@ -171,7 +173,12 @@ try {
             throw "Recovery changed original files ($point)"
         }
     }
-    Write-Host 'PASS: full import, source pinning, streamed files, Female registration, favorites, repeat, rollback and crash recovery.'
+    [IO.File]::Delete($favorites)
+    $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -Job (Join-Path $root 'job.xml') -PlanOutput $planPath 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Plan without Menyoo failed: $output" }
+    $output = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -Job (Join-Path $root 'job.xml') -ApprovedPlan $planPath 2>&1
+    if ($LASTEXITCODE -ne 0 -or [IO.File]::Exists($favorites)) { throw "Import without Menyoo failed: $output" }
+    Write-Host 'PASS: full import, source pinning, streamed files, Female registration, optional favorites, repeat, rollback and crash recovery.'
 } finally {
     if (Test-Path -LiteralPath $root) {
         if (-not ([IO.Path]::GetFullPath($root)).StartsWith($tempBase + '\PedImporterFullTest-', [StringComparison]::OrdinalIgnoreCase)) {

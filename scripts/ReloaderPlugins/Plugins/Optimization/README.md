@@ -2,6 +2,6 @@
 
 Клавиша: **O**. Загрузка, очистка и управление персонажами.
 
-Исходники Reloader компилирует из папки Code. Данные каждого подраздела: Data/Streamer, Data/Cleanup, Data/PedControl.
+Исходники Reloader компилирует из папки Code. Данные каждого подраздела: Data/Streamer, Data/PedLod, Data/Cleanup, Data/PedControl. Старые настройки WorldLod переносятся в PedLod при первом запуске объединённого меню.
 
 Проверка сборки: `modpack.cmd Check` в каталоге разработки. Работу меню и игровых эффектов проверяйте в GTA.

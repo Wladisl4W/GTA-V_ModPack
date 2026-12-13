@@ -27,15 +27,17 @@ namespace ModPack.PedImporter
         {
             var result = new List<PedModel>();
             var all = Directory.GetFiles(directory);
+            var folders = new HashSet<string>(Directory.GetDirectories(directory).Select(Path.GetFileName), StringComparer.OrdinalIgnoreCase);
             foreach (var group in all.GroupBy(Path.GetFileNameWithoutExtension, StringComparer.OrdinalIgnoreCase)
                 .Where(g => g.Any(f => Required.Contains(Path.GetExtension(f).ToLowerInvariant())))
                 .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
             {
                 var missing = Required.Where(ext => !group.Any(f => Path.GetExtension(f).Equals(ext, StringComparison.OrdinalIgnoreCase))).ToArray();
-                bool streamed = Directory.GetDirectories(directory).Any(d => Path.GetFileName(d).Equals(group.Key, StringComparison.OrdinalIgnoreCase));
+                bool hasAdditionalFiles = folders.Contains(group.Key);
                 bool valid = missing.Length == 0 && group.All(f => new FileInfo(f).Length > 0);
-                result.Add(new PedModel { Name = group.Key, Files = group.Count(), Streamed = streamed, PedType = "",
-                    Valid = valid, Selected = valid, Status = missing.Length > 0 ? "Не хватает: " + string.Join(", ", missing) : valid ? "Набор полный" : "Пустой файл",
+                result.Add(new PedModel { Name = group.Key, Files = group.Count(), Streamed = false, PedType = "Male",
+                    Valid = valid, Selected = valid, Status = missing.Length > 0 ? "Не хватает: " + string.Join(", ", missing) :
+                        !valid ? "Пустой файл" : hasAdditionalFiles ? "Набор полный; есть папка дополнительных файлов — при необходимости включите Streamed" : "Набор полный",
                     ArchiveStatus = valid ? "Не проверено" : "Недоступен",
                     RegistrationStatus = valid ? "Не проверено" : "Недоступен",
                     FavoriteStatus = valid ? "Не проверено" : "Недоступен" });

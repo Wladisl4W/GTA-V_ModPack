@@ -39,6 +39,7 @@ namespace ModPack.Paint
             public List<ModelExclusion> PassengerModels { get; set; }
             public List<ModelExclusion> TextureModels { get; set; }
             public List<PresetLiveryModel> LiveryModels { get; set; }
+            public List<PresetShuffleGroup> ShuffleGroups { get; set; }
             public bool BothSame { get; set; }
             public int PaintTypeIndex { get; set; }
             public int SpeedIndex { get; set; }
@@ -47,6 +48,7 @@ namespace ModPack.Paint
             public bool RandomPaint { get; set; }
             public bool RandomTextures { get; set; }
             public bool RandomLiveries { get; set; }
+            public bool ShuffleEntities { get; set; }
             public bool RandomWeather { get; set; }
             public bool RandomClouds { get; set; }
             public List<string> WeatherChoices { get; set; }
@@ -117,6 +119,7 @@ namespace ModPack.Paint
             _presetLiveryModelsMenu = new NativeMenu("Раскраски машин", "Модели машин пресета");
             _presetLiveryNumbersMenu = new NativeMenu("Номера раскрасок", "Отметь доступные номера");
             _presetLiveryDeleteMenu = new NativeMenu("Удалить модель?", "Подтверждение");
+            InitializePresetShuffleMenus();
             _presetDeleteMenu = new NativeMenu("Удалить пресет?", "Подтверждение");
             _presetClearListMenu = new NativeMenu("Очистить список?", "Подтверждение");
             _typingBackdrop = new ScaledRectangle(new System.Drawing.PointF(0, 0), new System.Drawing.SizeF(1280, 720));
@@ -131,7 +134,9 @@ namespace ModPack.Paint
                 _presetPaintMenu, _presetColorsMenu, _presetModelsMenu, _presetPassengerModelsMenu,
                 _presetTextureModelsMenu, _presetWeatherMenu, _presetCloudMenu, _presetDeleteMenu,
                 _presetClearListMenu, _presetPrefabsMenu, _presetPrefabDeleteMenu,
-                _presetLiveryModelsMenu, _presetLiveryNumbersMenu, _presetLiveryDeleteMenu }) _pool.Add(menu);
+                _presetLiveryModelsMenu, _presetLiveryNumbersMenu, _presetLiveryDeleteMenu,
+                _presetShuffleMenu, _presetShuffleTypesMenu, _presetShuffleMembersMenu,
+                _presetShuffleConfirmMenu }) _pool.Add(menu);
             _presetDetailMenu.Closed += (s, e) => ReturnToPresetMenu(_presetsMenu);
             _presetEditMenu.Closed += (s, e) => ReturnToPresetMenu(_presetDetailMenu);
             _presetPaintMenu.Closed += (s, e) => ReturnToPresetMenu(_presetEditMenu);
@@ -155,6 +160,7 @@ namespace ModPack.Paint
             _presetLiveryModelsMenu.Closed += (s, e) => ReturnToPresetMenu(_presetEditMenu);
             _presetLiveryNumbersMenu.Closed += (s, e) => ReturnToPresetMenu(_presetLiveryModelsMenu);
             _presetLiveryDeleteMenu.Closed += (s, e) => ReturnToPresetMenu(_presetLiveryNumbersMenu);
+            HookPresetShuffleMenus();
             _presetLiveryModelsMenu.SelectedIndexChanged += (s, e) => UpdateLiveryPreviewSelection();
             _presetClearListMenu.Closed += (s, e) =>
             {
@@ -215,6 +221,7 @@ namespace ModPack.Paint
             preset.PassengerModels = NormalizeModels(preset.PassengerModels);
             preset.TextureModels = NormalizeModels(preset.TextureModels ?? LegacyTextureModels());
             preset.LiveryModels = NormalizeLiveryModels(preset.LiveryModels);
+            preset.ShuffleGroups = NormalizeShuffleGroups(preset.ShuffleGroups);
             preset.WeatherChoices = NormalizeChoices(preset.WeatherChoices, WeatherOptions);
             preset.CloudChoices = NormalizeChoices(preset.CloudChoices, CloudOptions);
             preset.PaintTypeIndex = Math.Max(0, Math.Min(PaintTypeNames.Length - 1, preset.PaintTypeIndex));
@@ -305,12 +312,14 @@ namespace ModPack.Paint
                 PassengerModels = new List<ModelExclusion>(source.PassengerModels),
                 TextureModels = new List<ModelExclusion>(source.TextureModels),
                 LiveryModels = NormalizeLiveryModels(source.LiveryModels),
+                ShuffleGroups = CloneShuffleGroups(source.ShuffleGroups),
                 WeatherChoices = new List<string>(source.WeatherChoices),
                 CloudChoices = new List<string>(source.CloudChoices),
                 BothSame = source.BothSame, PaintTypeIndex = source.PaintTypeIndex,
                 SpeedIndex = source.SpeedIndex, SmokeMatches = source.SmokeMatches,
                 PlateText = source.PlateText, RandomPaint = source.RandomPaint,
                 RandomTextures = source.RandomTextures, RandomLiveries = source.RandomLiveries,
+                ShuffleEntities = source.ShuffleEntities,
                 RandomWeather = source.RandomWeather,
                 RandomClouds = source.RandomClouds, ApplyPlate = source.ApplyPlate,
                 OpenDoors = source.OpenDoors,
@@ -340,6 +349,7 @@ namespace ModPack.Paint
                 PassengerModels = new List<ModelExclusion>(),
                 TextureModels = LegacyTextureModels(),
                 LiveryModels = new List<PresetLiveryModel>(),
+                ShuffleGroups = new List<PresetShuffleGroup>(),
                 WeatherChoices = new List<string>(WeatherOptions),
                 CloudChoices = new List<string>(CloudOptions),
                 BothSame = true, PaintTypeIndex = 0, SpeedIndex = 1,
@@ -502,6 +512,9 @@ namespace ModPack.Paint
             AddPresetToggle("Случайные раскраски машин", _draftPreset.RandomLiveries,
                 value => _draftPreset.RandomLiveries = value);
             AddEditorLink("~b~  Модели и номера раскрасок", OpenPresetLiveryModels);
+            AddPresetToggle("Перемешать выбранные сущности", _draftPreset.ShuffleEntities,
+                value => _draftPreset.ShuffleEntities = value);
+            AddEditorLink("~b~  Списки для перемешивания", OpenPresetShuffleGroups);
             AddPresetToggle("Случайные текстуры объектов", _draftPreset.RandomTextures,
                 value => _draftPreset.RandomTextures = value);
             AddEditorLink("~b~  Модели объектов для текстур", OpenPresetTextureModels);
@@ -1280,7 +1293,9 @@ namespace ModPack.Paint
                 _presetPassengerModelsMenu.Visible || _presetTextureModelsMenu.Visible ||
                 _presetWeatherMenu.Visible || _presetCloudMenu.Visible || _presetDeleteMenu.Visible ||
                 _presetClearListMenu.Visible || _presetPrefabsMenu.Visible || _presetPrefabDeleteMenu.Visible ||
-                _presetLiveryModelsMenu.Visible || _presetLiveryNumbersMenu.Visible || _presetLiveryDeleteMenu.Visible);
+                _presetLiveryModelsMenu.Visible || _presetLiveryNumbersMenu.Visible || _presetLiveryDeleteMenu.Visible ||
+                _presetShuffleMenu.Visible || _presetShuffleTypesMenu.Visible ||
+                _presetShuffleMembersMenu.Visible || _presetShuffleConfirmMenu.Visible);
         }
 
         private void ReturnToPresetMenu(NativeMenu parent)
@@ -1299,6 +1314,7 @@ namespace ModPack.Paint
             _presetLiveryDeleteMenu.Visible = false;
             _presetLiveryNumbersMenu.Visible = false;
             _presetLiveryModelsMenu.Visible = false;
+            ClosePresetShuffleMenus();
             _presetClearListMenu.Visible = false;
             _presetPrefabDeleteMenu.Visible = false;
             _presetPrefabsMenu.Visible = false;
@@ -1318,7 +1334,7 @@ namespace ModPack.Paint
 
         private enum PresetStage { Paint, LiveriesStart, LiveriesWait, TexturesStart, TexturesWait, Environment,
             PlateStart, PlateWait,
-            DoorsStart, DoorsWait, PassengersStart, PassengersWait, Done }
+            DoorsStart, DoorsWait, PassengersStart, PassengersWait, Shuffle, Done }
         private PresetStage _presetStage;
         private PaintPreset _presetPaintContext;
         private List<Vehicle> _presetPaintTargets;
@@ -1431,10 +1447,16 @@ namespace ModPack.Paint
                         {
                             if (_presetPassengerJobStarted)
                                 _presetPassengerSeatedCount = _motorcyclePassengerSeated;
-                            _presetStage = PresetStage.Done;
+                            _presetStage = PresetStage.Shuffle;
                         }
                         break;
+                    case PresetStage.Shuffle:
+                        if (_presetRun.ShuffleEntities) ApplyPresetShuffle();
+                        _presetStage = PresetStage.Done;
+                        break;
                     case PresetStage.Done:
+                        _settings.LastAppliedPresetId = _presetRun.Id;
+                        SaveSettings();
                         CrashDiagnostics.Event("RainbowPaint", "Preset finished: " + _presetRun.Name +
                             "; painted=" + _presetPaintedCount + "; liveries=" + _presetLiveryCount + "; passengers=" +
                             _presetPassengerSeatedCount);

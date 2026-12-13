@@ -7,7 +7,10 @@ New-Item -ItemType Directory -Path $root | Out-Null
 foreach ($ext in @('ydd','ytd','yft','ymt','extra')) { [IO.File]::WriteAllText((Join-Path $root "example.$ext"), 'test') }
 New-Item -ItemType Directory -Path (Join-Path $root 'example') | Out-Null
 $models = [ModPack.PedImporter.Catalog]::Scan($root)
-if ($models.Count -ne 1 -or !$models[0].Valid -or !$models[0].Streamed -or $models[0].Files -ne 5 -or $models[0].PedType -ne '') { throw 'Grouping failed' }
+if ($models.Count -ne 1 -or !$models[0].Valid -or $models[0].Streamed -or $models[0].Files -ne 5 -or
+    $models[0].PedType -ne 'Male' -or $models[0].Status -notmatch 'папка дополнительных файлов') {
+    throw 'Scan defaults or additional file warning failed'
+}
 New-Item -ItemType Directory -Path (Join-Path $root 'menyooStuff') | Out-Null
 [ModPack.PedImporter.Catalog]::UpdateFavoriteStatuses($root, $models)
 if ($models[0].FavoriteStatus -ne 'Будет добавлен') { throw 'New favorite status missing' }

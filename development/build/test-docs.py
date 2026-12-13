@@ -50,15 +50,21 @@ for module in modules:
 
 for name in ("PedImporter", "PedToProp"):
     tool = root / "scripts/ReloaderPlugins/Tools" / name
-    if {item.name for item in tool.iterdir()} != {f"{name}.cmd", "Files"}:
+    launchers = ({"1 - Установить всё.cmd", "2 - Запустить Ped Importer.cmd"}
+                 if name == "PedImporter" else {f"{name}.cmd"})
+    if {item.name for item in tool.iterdir()} != launchers | {"Files"}:
         raise AssertionError(f"Unexpected top-level files in {name}")
     for folder in ("Runtime", "Source", "Tests"):
         if not (tool / "Files" / folder).is_dir():
             raise AssertionError(f"Missing {name}/Files/{folder}")
     if not (tool / "Files/Runtime" / f"{name}.exe").is_file():
         raise AssertionError(f"Missing executable: {name}")
-    if f"Files\\Runtime\\{name}.exe" not in (tool / f"{name}.cmd").read_text(encoding="ascii"):
-        raise AssertionError(f"Launcher does not point to Runtime: {name}")
+    for launcher in launchers:
+        command = (tool / launcher).read_text(encoding="ascii")
+        if f"Files\\Runtime\\{name}.exe" not in command:
+            raise AssertionError(f"Launcher does not point to Runtime: {launcher}")
+        if name == "PedImporter" and launcher.startswith("1 - ") != ("--setup" in command):
+            raise AssertionError(f"Wrong setup mode: {launcher}")
     if any((tool / "Files/Source" / item).exists() for item in ("bin", "obj")):
         raise AssertionError(f"Build output was written into {name}/Files/Source")
 

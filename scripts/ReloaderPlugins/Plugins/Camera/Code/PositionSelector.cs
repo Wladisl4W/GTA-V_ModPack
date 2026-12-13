@@ -14,6 +14,7 @@ namespace ModPack.Camera
 {
     public class PositionSelector
     {
+        private static readonly uint CurrentProcessId = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
         internal Func<bool> HasControl { get; set; }
         private FadeStateMachine _fadeMachine;
         private GTA.Camera _mainCamera;
@@ -25,7 +26,9 @@ namespace ModPack.Camera
         private readonly float LerpTime = 0.5f;
         private readonly float RotationSpeed = 0.7f;
         private readonly float RollSpeed = 90f; // градусов в секунду (наклон горизонта)
+        private const float VerticalSpeed = 5f; // метров в секунду
         private float _rollAngle;
+        private bool _middleMouseWasDown;
         private bool _controlsDisabled = false;
 
         // Хинты перестраиваются только по dirty-флагу, Render2D — каждый тик
@@ -216,6 +219,7 @@ namespace ModPack.Camera
             _mainCamera.Position = position;
             _previousPos = position;
             _currentLerpTime = 0f;
+            _middleMouseWasDown = IsGameFocused() && IsRawKeyDown(Keys.MButton);
             _instructionalDirty = true;
             if (_focusTimer != null) _focusTimer.Start();
             _fadeMachine.StartFadeOut(1200);
@@ -330,6 +334,25 @@ namespace ModPack.Camera
 
                         try { GamepadHandler.Update(); } catch (Exception ex) { Logger.Debug("GamepadHandler.Update warning: " + ex.Message); }
 
+                        bool middleMouseDown = IsGameFocused() && IsRawKeyDown(Keys.MButton);
+                        if (!fadingOut && middleMouseDown && !_middleMouseWasDown)
+                        {
+                            try { CenterAimedObject(); }
+                            catch (Exception ex) { Logger.Error(ex, "PositionSelector: Could not center aimed object"); }
+                        }
+                        _middleMouseWasDown = middleMouseDown;
+
+                        if (!fadingOut)
+                        {
+                            int verticalInput = (IsRawKeyDown(Keys.E) ? 1 : 0) - (IsRawKeyDown(Keys.Q) ? 1 : 0);
+                            if (verticalInput != 0)
+                            {
+                                float verticalDt = Math.Max(0f, Math.Min(0.05f, Game.LastFrameTime));
+                                _mainCamera.Position += Vector3.WorldUp * (verticalInput * VerticalSpeed * verticalDt);
+                                _previousPos = _mainCamera.Position;
+                            }
+                        }
+
                         // Roll (наклон горизонта / Dutch-angle): Z — влево, X — вправо, C — сброс.
                         // IsRawKeyDown — сырое состояние клавиш через WinAPI, работает даже
                         // при DisablePlayerControls() (IS_CONTROL_PRESSED был бы заблокирован).
@@ -385,6 +408,32 @@ namespace ModPack.Camera
             Vector3 scale3D = new Vector3(2f, 2f, 2f);
             Color yellow = Color.Yellow;
             DrawMarker(20, position, worldDown, rotation, scale3D, yellow, true, false, false);
+        }
+
+        private void CenterAimedObject()
+        {
+            RaycastResult hit = World.Raycast(_mainCamera.Position,
+                _mainCamera.Position + _mainCamera.Direction * 500f,
+                IntersectFlags.Map | IntersectFlags.Objects | IntersectFlags.Vehicles | IntersectFlags.Peds,
+                Game.Player.Character);
+            Entity target = hit.HitEntity;
+            if (!hit.DidHit || target == null || !target.Exists())
+            {
+                GTA.UI.Screen.ShowSubtitle("~y~Под прицелом нет отдельного объекта", 1200);
+                return;
+            }
+
+            Vector3 min, max;
+            target.Model.GetDimensions(out min, out max);
+            Vector3 center = target.GetOffsetPosition((min + max) * 0.5f);
+            Vector3 direction = center - _mainCamera.Position;
+            float horizontal = (float)Math.Sqrt(direction.X * direction.X + direction.Y * direction.Y);
+            if (horizontal < 0.001f && Math.Abs(direction.Z) < 0.001f) return;
+
+            float pitch = (float)(Math.Atan2(direction.Z, horizontal) * 180.0 / Math.PI);
+            float heading = horizontal < 0.001f ? _mainCamera.Rotation.Z
+                : (float)(Math.Atan2(-direction.X, direction.Y) * 180.0 / Math.PI);
+            SetRotation(new Vector3(pitch, _rollAngle, heading));
         }
 
         private static void RenderFramingGuides()
@@ -495,12 +544,28 @@ namespace ModPack.Camera
             _instructionalButtons.CallFunction("SET_DATA_SLOT", new object[] { 1, _lblExit, "Выход" });
             _instructionalButtons.CallFunction("SET_DATA_SLOT", new object[] { 0, _lblMoveRight, _lblMoveLeft, _lblMoveDown, _lblMoveUp, "Движение" });
             _instructionalButtons.CallFunction("SET_DATA_SLOT", new object[] { 5, "Z / X / C", "Наклон (влево/вправо/сброс)" });
+            _instructionalButtons.CallFunction("SET_DATA_SLOT", new object[] { 6, "Q / E", "Камера вниз / вверх" });
+            _instructionalButtons.CallFunction("SET_DATA_SLOT", new object[] { 7, "СКМ", "Объект в центр" });
             _instructionalButtons.CallFunction("SET_BACKGROUND_COLOUR", new object[] { 0, 0, 0, 80 });
             _instructionalButtons.CallFunction("DRAW_INSTRUCTIONAL_BUTTONS", new object[] { 0 });
         }
 
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         private static extern short GetAsyncKeyState(int vKey);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+
+        private static bool IsGameFocused()
+        {
+            uint processId;
+            IntPtr window = GetForegroundWindow();
+            return window != IntPtr.Zero && GetWindowThreadProcessId(window, out processId) != 0 &&
+                processId == CurrentProcessId;
+        }
 
         private static bool IsRawKeyDown(Keys key)
         {

@@ -110,6 +110,7 @@
         "VehiclePaint/Code/PaintPlugin.cs",
         "Templates/Code/PaintPlugin.MotorcyclePassengers.cs",
         "Templates/Code/PaintPlugin.Presets.cs",
+        "Templates/Code/PaintPlugin.PresetShuffle.cs",
         "Misc/Code/VehicleSwap/PaintPlugin.VehicleSwap.cs"
       ],
       "data": [
@@ -174,6 +175,21 @@
       ]
     },
     {
+      "id": "QuickPresetPaint",
+      "name": "Случайная покраска своей машины",
+      "kind": "plugin",
+      "key": "L, G",
+      "description": "Покраска текущей машины по последнему пресету.",
+      "codeDirectory": "ReloaderPlugins/Plugins",
+      "sources": [
+        "Misc/Code/QuickPresetPaint/QuickPresetPaintPlugin.cs",
+        "Misc/Code/QuickPresetPaint/PaintPlugin.QuickPreset.cs"
+      ],
+      "data": [
+        "ReloaderPluginsData/Plugins/Misc/Data/QuickPresetPaint/Settings"
+      ]
+    },
+    {
       "id": "Streamer",
       "name": "Стриминг педов",
       "kind": "plugin",
@@ -189,6 +205,20 @@
       ]
     },
     {
+      "id": "PedLod",
+      "name": "Детализация и тени",
+      "kind": "plugin",
+      "key": "O",
+      "description": "Детализация педов, общий множитель прорисовки мира и дальние тени.",
+      "codeDirectory": "ReloaderPlugins/Plugins",
+      "sources": [
+        "Optimization/Code/PedLod/PedLodPlugin.cs"
+      ],
+      "data": [
+        "ReloaderPluginsData/Plugins/Optimization/Data/PedLod/Settings"
+      ]
+    },
+    {
       "id": "Prefabs",
       "name": "Заготовки",
       "kind": "plugin",
@@ -197,7 +227,8 @@
       "codeDirectory": "ReloaderPlugins/Plugins",
       "sources": [
         "Prefabs/Code/PrefabsPlugin.cs",
-        "Prefabs/Code/PrefabStreaming.cs"
+        "Prefabs/Code/PrefabStreaming.cs",
+        "Prefabs/Code/BoxingGloveTrap.cs"
       ],
       "data": [
         "ReloaderPluginsData/Plugins/Prefabs/Data/Settings"

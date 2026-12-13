@@ -17,6 +17,7 @@ namespace ModPack.Paint
 {
     public partial class PaintPlugin : IGtaPlugin
     {
+        public static PaintPlugin Current { get; private set; }
         private struct RainbowColor
         {
             public string Name;
@@ -163,17 +164,17 @@ namespace ModPack.Paint
 
         private readonly List<RainbowColor> _rainbowColors = new List<RainbowColor>
         {
-            new RainbowColor("Красный", 255, 40, 40),
-            new RainbowColor("Оранжевый", 255, 111, 0),
-            new RainbowColor("Жёлтый", 255, 255, 0),
-            new RainbowColor("Зелёный", 0, 230, 0),
-            new RainbowColor("Голубой", 0, 220, 255),
-            new RainbowColor("Синий", 30, 60, 255),
-            new RainbowColor("Фиолетовый", 75, 0, 130),
-            new RainbowColor("Розовый", 255, 20, 147),
+            new RainbowColor("Красный", 255, 32, 32),
+            new RainbowColor("Оранжевый", 255, 112, 0),
+            new RainbowColor("Жёлтый", 255, 238, 0),
+            new RainbowColor("Зелёный", 0, 235, 30),
+            new RainbowColor("Голубой", 0, 225, 255),
+            new RainbowColor("Синий", 35, 75, 255),
+            new RainbowColor("Фиолетовый", 140, 0, 255),
+            new RainbowColor("Розовый", 255, 25, 180),
             new RainbowColor("Белый", 255, 255, 255),
-            new RainbowColor("Серый", 128, 128, 128),
-            new RainbowColor("Чёрный", 5, 5, 5),
+            new RainbowColor("Серый", 160, 160, 160),
+            new RainbowColor("Чёрный", 6, 6, 6),
             new RainbowColor("Радужный (перелив)", 0, 0, 0)
         };
 
@@ -198,6 +199,7 @@ namespace ModPack.Paint
 
         public void OnStart()
         {
+            Current = this;
             // Загрузка сохранённых исключений рандомайзера
             LoadExclusions();
             LoadSettings();
@@ -354,6 +356,7 @@ namespace ModPack.Paint
             // Индикатор над машиной, на которую смотришь
             DrawAimedMarker();
             DrawPresetLiveryMarkers();
+            DrawPresetShuffleMarkers();
 
             // Метка выделения живёт, пока открыто меню
             if (!IsAnyMenuVisible() && _highlightBlip != null && _highlightBlip.Exists())
@@ -855,6 +858,7 @@ namespace ModPack.Paint
 
         public void OnAbort()
         {
+            if (Current == this) Current = null;
             if (_swapMenu != null) ModPack.Core.MenuRegistry.Unregister("VehicleSwap", _swapMenu);
             CancelMotorcyclePassengers();
             _presetTyping = _presetTextReturnPending = false;
@@ -992,6 +996,7 @@ namespace ModPack.Paint
             if (settings == null)
                 settings = CreateDefaultSettings();
 
+
             if (settings.EnabledRandomColors == null)
             {
                 settings.EnabledRandomColors = new List<string>();
@@ -1043,6 +1048,8 @@ namespace ModPack.Paint
             public List<string> EnabledSecondaryRandomColors { get; set; }
             public bool SmokeMatchesPrimaryColor { get; set; }
             public string CustomPlateText { get; set; }
+            public bool? QuickPresetPaintEnabled { get; set; } // Legacy setting, migrated by the Misc plugin.
+            public string LastAppliedPresetId { get; set; }
         }
 
         // Изолирует использование устаревшего JavaScriptSerializer

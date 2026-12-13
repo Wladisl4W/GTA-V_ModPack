@@ -99,6 +99,7 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
         _menu.Closed += (s, e) => { if (CapturingPreset && !_preview && !_rampSelecting) CancelPresetPlacement(); };
         _pool.Add(_menu);
         InitializePrefabStreaming();
+        InitializeBoxingGloves();
     }
 
     public void OnTick()
@@ -107,6 +108,7 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
         {
             ReleaseNextBall();
             UpdatePrefabStreaming();
+            UpdateBoxingGloves();
             if (_presetMenuPending && Game.GameTime - _presetMenuRequestedAt >= 200 &&
                 !Game.IsKeyPressed(Keys.Return))
             {
@@ -765,6 +767,7 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
         if (_streamMenu != null) MenuRegistry.Unregister("PrefabStreamer", _streamMenu);
         if (_streamSettingsMenu != null) MenuRegistry.Unregister("PrefabStreamerSettings", _streamSettingsMenu);
         StopPrefabStreaming();
+        StopBoxingGloves();
         _rampSelecting = false;
         _rampPreviewPoints = null;
         Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED,

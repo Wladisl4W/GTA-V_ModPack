@@ -176,6 +176,8 @@ namespace ModPack.Camera.Services
         // и игрок потом дёргается "покадрово").
         private bool _selectorExitPending = false;
         private bool _isPlayerFollowing = false;
+        private Vector3 _lastSelectorPlayerPosition;
+        private bool _selectorPlayerPositionTracked;
         private bool _savedPlayerVisible = true;
         private bool _savedPlayerCollision = true;
         private bool _savedPlayerInvincible = false;
@@ -285,6 +287,8 @@ namespace ModPack.Camera.Services
                 Logger.Info("CameraService: Entering point selector mode");
                 Game.Player.Character.IsPositionFrozen = true;
                 _selectorWasUsed = true;
+                _lastSelectorPlayerPosition = Game.Player.Character.Position;
+                _selectorPlayerPositionTracked = true;
                 try
                 {
                     // Повторный вход, пока старый выходной фейд ещё не догорел:
@@ -354,6 +358,8 @@ namespace ModPack.Camera.Services
                 _editNodeIndex = nodeIndex;
                 Game.Player.Character.IsPositionFrozen = true;
                 _selectorWasUsed = true;
+                _lastSelectorPlayerPosition = Game.Player.Character.Position;
+                _selectorPlayerPositionTracked = true;
                 try
                 {
                     if (_selectorExitPending)
@@ -404,6 +410,7 @@ namespace ModPack.Camera.Services
                     // чтобы fade-машина продолжала тикать до None.
                     // Original player state is restored by the control session.
                     try { _control.TimeScale(_control.OriginalTimeScale); } catch { }
+                    _selectorPlayerPositionTracked = false;
                     _selectorExitPending = true;
                 }
                 _editNodeIndex = -1;
@@ -717,6 +724,22 @@ namespace ModPack.Camera.Services
             try
             {
                 if (_control.Held && !_control.Valid) { EndControlImmediately(); return; }
+                if (_control.Held && _selectorPlayerPositionTracked && _selectorWasUsed)
+                {
+                    Ped player = _control.Player;
+                    if (player != null && player.Exists())
+                    {
+                        Vector3 currentPosition = player.Position;
+                        if ((currentPosition - _lastSelectorPlayerPosition).Length() > 25f)
+                        {
+                            Logger.Warn("CameraService: Player teleported during node placement; closing selector");
+                            EndControlImmediately();
+                            GTA.UI.Screen.ShowSubtitle("~y~Расстановка закрыта после телепорта", 2000);
+                            return;
+                        }
+                        _lastSelectorPlayerPosition = currentPosition;
+                    }
+                }
                 ApplyTimeScale();
 
                 if (IsSplineCamActive || _splineCamWasUsed || _splineExitPending)
@@ -754,6 +777,7 @@ namespace ModPack.Camera.Services
                         // селектора дошла до None. Только тогда гасим флаги.
                         if (_selectorExitPending && PositionSelector.FadeState == FadeState.None)
                         {
+                            if (!IsSplineCamActive) CameraRenderer.ClearFocus();
                             _selectorExitPending = false;
                             _selectorWasUsed = false;
                         }
@@ -762,6 +786,7 @@ namespace ModPack.Camera.Services
                     {
                         if (PositionSelector != null)
                             Logger.Warn("CameraService: PositionSelector no longer exists");
+                        if (!IsSplineCamActive) CameraRenderer.ClearFocus();
                         _selectorExitPending = false;
                         _selectorWasUsed = false;
                     }
@@ -778,6 +803,7 @@ namespace ModPack.Camera.Services
                     !_splineCamWasUsed && !_selectorExitPending && !_splineExitPending)
                 {
                     _control.Dispose();
+                    _selectorPlayerPositionTracked = false;
                     DevelopmentDiagnostics.State("Camera", "Idle");
                 }
             }
@@ -832,12 +858,14 @@ namespace ModPack.Camera.Services
                 Function.Call(NativeHashes.RENDER_SCRIPT_CAMS, false, 0, 0, false, false);
                 Function.Call(NativeHashes.UNDO_SCREEN_FADE);
                 CameraRenderer.ClearFocus();
+                try { CameraRenderer.ClearHdArea(); } catch (Exception ex) { Logger.Debug("ClearHdArea warning: " + ex.Message); }
                 RestorePlayerState();
             }
             catch (Exception ex) { Logger.Error(ex, "Camera cleanup"); }
             finally
             {
                 _selectorWasUsed = _splineCamWasUsed = _selectorExitPending = _splineExitPending = _isPlayerFollowing = false;
+                _selectorPlayerPositionTracked = false;
                 _control.Dispose();
                 DevelopmentDiagnostics.State("Camera", "Idle");
             }

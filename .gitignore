@@ -10,6 +10,7 @@
 development/config/modpack.local.json
 development/.local/
 development/.build/
+/scripts/ReloaderPlugins/Tools/PedImporter/Files/CodeWalker30_dev46.zip
 /ScriptHookV.log
 /scripts/ReloaderPluginsData/
 # Local game media: provenance and redistribution rights are not confirmed.

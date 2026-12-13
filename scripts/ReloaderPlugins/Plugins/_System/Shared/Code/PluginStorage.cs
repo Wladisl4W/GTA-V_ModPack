@@ -29,9 +29,13 @@ namespace ModPack.Core
                 case "SharkRider": return Path.Combine("Misc", "Data", "Wildlife");
                 case "SlowMo": return Path.Combine("Misc", "Data", "SlowMo");
                 case "VehicleSmoke": return Path.Combine("Misc", "Data", "VehicleSmoke");
+                case "Weapons": return Path.Combine("Misc", "Data", "Weapons");
+                case "QuickPresetPaint": return Path.Combine("Misc", "Data", "QuickPresetPaint");
                 case "RemoveDroppedPeds": return Path.Combine("Optimization", "Data", "Cleanup");
                 case "FrozenDynamic": return Path.Combine("Optimization", "Data", "PedControl");
                 case "MenyooStreamer": return Path.Combine("Optimization", "Data", "Streamer");
+                case "PedLod": return Path.Combine("Optimization", "Data", "PedLod");
+                case "WorldLod": return Path.Combine("Optimization", "Data", "WorldLod");
                 case "Prefabs": return Path.Combine("Prefabs", "Data");
                 case "Development": return Path.Combine("_System", "Diagnostics", "Data", "Dev");
                 case "Logs": return Path.Combine("_System", "Shared", "Data");
@@ -48,9 +52,13 @@ namespace ModPack.Core
                 case "SharkRider": return "Wildlife";
                 case "SlowMo": return "SlowMo";
                 case "VehicleSmoke": return "VehicleSmoke";
+                case "Weapons": return "Weapons";
+                case "QuickPresetPaint": return "QuickPresetPaint";
                 case "RemoveDroppedPeds": return "Cleanup";
                 case "FrozenDynamic": return "PedControl";
                 case "MenyooStreamer": return "Streamer";
+                case "PedLod": return "PedLod";
+                case "WorldLod": return "WorldLod";
                 case "Prefabs": return "Prefabs";
                 case "Development": return "Dev";
                 case "Logs": return "Core";
