@@ -4,7 +4,8 @@
     [string]$Metadata = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Rockstar Games/GTA V/UserMods/ap_m.xml'),
     [string]$CodeWalkerCore = (Join-Path ([Environment]::GetFolderPath('Desktop')) 'CodeWalker30_dev46/CodeWalker.Core.dll'),
     [ValidateRange(1,500)][int]$Count = 100,
-    [string]$Runtime = ''
+    [string]$Runtime = '',
+    [string]$PedSelectorArchive
 )
 $ErrorActionPreference = 'Stop'
 if (-not $Runtime) { $Runtime = Join-Path (Split-Path $PSScriptRoot -Parent) 'Runtime' }
@@ -14,7 +15,8 @@ $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
 $root = Join-Path $temp ('PedImporterBatch-' + [guid]::NewGuid().ToString('N'))
 $game = Join-Path $root 'GTA'
 $source = Join-Path $root 'models'
-$archiveName = 'mods/update/x64/dlcpacks/addonpeds/dlc.rpf'
+$pack = if ($PedSelectorArchive) { 'pedselector' } else { 'addonpeds' }
+$archiveName = "mods/update/x64/dlcpacks/$pack/dlc.rpf"
 $archive = Join-Path $game $archiveName
 $meta = Join-Path $root 'UserMods/ap_m.xml'
 $favorites = Join-Path $game 'menyooStuff/FavouritePeds.xml'
@@ -35,7 +37,8 @@ try {
         [void][IO.Directory]::CreateDirectory($dir)
     }
     [IO.File]::WriteAllText((Join-Path $game 'GTA5.exe'),'')
-    [IO.File]::Copy((Join-Path $GameDirectory $archiveName),$archive)
+    if ($PedSelectorArchive) { [IO.File]::Copy((Get-Item -LiteralPath $PedSelectorArchive).FullName,$archive) }
+    else { [IO.File]::Copy((Join-Path $GameDirectory $archiveName),$archive) }
     [IO.File]::Copy($Metadata,$meta)
     [IO.File]::Copy((Join-Path $GameDirectory 'menyooStuff/FavouritePeds.xml'),$favorites)
     $before = @(Get-FileHash -LiteralPath $archive,$meta,$favorites)
@@ -67,6 +70,17 @@ try {
     Invoke-TestWorker @('-PlanOutput',$plan) 'Ped Selector'
     [IO.File]::Delete($selector)
     Invoke-TestWorker @('-PlanOutput',$plan)
+    if (([xml][IO.File]::ReadAllText($plan)).InstallPlan.archivePath -ne $archive) { throw 'Wrong DLC selected' }
+    if ($PedSelectorArchive) {
+        $other = Join-Path $game 'mods/update/x64/dlcpacks/addonpeds/dlc.rpf'
+        [void][IO.Directory]::CreateDirectory((Split-Path $other))
+        [IO.File]::WriteAllText($other,'untouched')
+        Invoke-TestWorker @('-PlanOutput',$plan) 'оба DLC'
+        $choice = $doc.CreateElement('Pack')
+        $choice.InnerText = 'pedselector'
+        [void]$doc.Job.AppendChild($choice)
+        $doc.Save($job)
+    }
     Invoke-TestWorker @('-ApprovedPlan',$plan)
     $list = [xml][IO.File]::ReadAllText($meta)
     $added = @($list.SelectNodes('/CPedModelInfo__InitDataList/InitDatas/Item') | Where-Object { $_.Name -like 'pi_batch_*' })
@@ -84,6 +98,7 @@ try {
     if ((Get-FileHash -LiteralPath $archive).Hash -ne $afterArchive) { throw 'Partial undo despite conflict' }
     [IO.File]::WriteAllBytes($meta,$saved)
     Invoke-TestWorker @('-UndoHash',$receiptHash)
+    if ($PedSelectorArchive -and [IO.File]::ReadAllText($other) -ne 'untouched') { throw 'Other DLC was changed' }
     foreach ($file in $before) {
         if ((Get-FileHash -LiteralPath $file.Path).Hash -ne $file.Hash) { throw "Undo mismatch: $($file.Path)" }
     }

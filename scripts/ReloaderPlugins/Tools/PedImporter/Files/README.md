@@ -3,8 +3,9 @@
 ## Первый запуск
 
 1. Распакуйте комплект целиком и нажмите **1 - Установить всё.cmd**. Откроется импортёр. Он подготовит [CodeWalker 30 dev46 от dexyfex](https://www.gta5-mods.com/tools/codewalker-gtav-interactive-3d-map) из вложенного ZIP, локального кэша или скачает с GTA5-Mods. После проверки SHA-256 три нужные библиотеки сохранятся в `%LOCALAPPDATA%\ModPack\PedImporter`. При следующих запусках нажимайте **2 - Запустить Ped Importer.cmd**. В случае ошибки загрузки через «Обзор» можно выбрать оригинальный ZIP dev46 или установленную `CodeWalker.Core.dll` из доверенной папки с зависимостями.
-2. Нужна GTA V с `GTA5.exe` и уже работающим AddonPeds. Проверьте запуск известного педа через Ped Selector. Установщик не настраивает DLC и `dlclist.xml`. Закройте GTA V, AddonPeds Editor, OpenIV и CodeWalker RPF Explorer.
-3. Выберите папку с моделями и папку с `GTA5.exe`. Проверьте путь к `Документы\Rockstar Games\GTA V\UserMods\ap_m.xml`. Этот список читают AddonPeds и стандартный Ped Selector. Импортёр работает с открытым архивом `mods\update\x64\dlcpacks\addonpeds\dlc.rpf`.
+2. Нужна GTA V с `GTA5.exe` и установленным DLC AddonPeds или [Ped Selector от FlareXll](https://www.gta5-mods.com/scripts/addon-pedselector). Установщик не настраивает DLC и `dlclist.xml`. Закройте GTA V, AddonPeds Editor, PedSelector.exe, OpenIV и CodeWalker RPF Explorer.
+3. Выберите папку с моделями и папку с `GTA5.exe`. В `mods\update\x64\dlcpacks` программа ищет `addonpeds\dlc.rpf` и `pedselector\dlc.rpf`. Когда есть оба, выберите нужный архив вручную. В предпросмотре проверьте полный путь. Установка и откат используют выбранный DLC.
+4. Для регистрации нужен действующий `Документы\Rockstar Games\GTA V\UserMods\ap_m.xml` с подходящим шаблоном. Если такого списка ещё нет, подготовьте его через редактор педов. Автопоиск моделей в меню Ped Selector сам по себе не подтверждает наличие архива и списка. Импортёр проверяет их структуру до записи.
 
 ## Установка партии
 

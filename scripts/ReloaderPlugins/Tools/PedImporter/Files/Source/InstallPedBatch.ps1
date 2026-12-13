@@ -9,6 +9,13 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 
+trap {
+    $cause = $_.Exception.GetBaseException()
+    [Console]::Error.WriteLine('PED_IMPORT_ERROR: ' + ($cause.Message -replace '[\r\n]+',' '))
+    [Console]::Error.WriteLine($_.ScriptStackTrace)
+    exit 1
+}
+
 function Report([string]$message) { [Console]::WriteLine($message) }
 
 function Require-File([string]$path, [string]$label) {
@@ -38,37 +45,37 @@ function Assert-Resource([string]$path) {
 }
 
 function Check-Closed {
-    if (Get-Process -Name GTA5,GTA5_Enhanced,'AddonPeds Editor',OpenIV,'CodeWalker RPF Explorer' -ErrorAction SilentlyContinue) {
-        throw 'Закройте GTA V, AddonPeds Editor, OpenIV и CodeWalker RPF Explorer перед записью.'
+    if (Get-Process -Name GTA5,GTA5_Enhanced,'AddonPeds Editor',PedSelector,OpenIV,'CodeWalker RPF Explorer' -ErrorAction SilentlyContinue) {
+        throw 'Закройте GTA V, редакторы Ped Selector и AddonPeds, OpenIV и CodeWalker RPF Explorer перед записью.'
     }
 }
 
 function Read-Archive([string]$path) {
     $type = [CodeWalker.GameFiles.RpfFile]
-    $rpf = $type.GetConstructor([type[]]@([string],[string])).Invoke([object[]]@([string]$path,[string]'addonpeds/dlc.rpf'))
+    $rpf = $type.GetConstructor([type[]]@([string],[string])).Invoke([object[]]@([string]$path,[string]"$pack/dlc.rpf"))
     $errors = [Collections.Generic.List[string]]::new()
     $onError = [Action[string]] { param($message) $errors.Add($message) }
     $rpf.ScanStructure($null, $onError)
     if ($errors.Count) { throw ('Ошибка чтения RPF: ' + ($errors -join '; ')) }
     $children = @($rpf.Children | Where-Object { $_.Name -ieq 'peds.rpf' })
-    if ($children.Count -ne 1) { throw 'В AddonPeds dlc.rpf должен быть один архив peds.rpf.' }
+    if ($children.Count -ne 1) { throw "В $pack/dlc.rpf должен быть один архив peds.rpf." }
     $nested = $children[0]
     if ($rpf.Encryption.ToString() -ne 'OPEN' -or $nested.Encryption.ToString() -ne 'OPEN') {
-        throw 'Для записи нужен открытый архив AddonPeds (RPF encryption OPEN).'
+        throw "Для записи нужен открытый архив $pack (RPF encryption OPEN)."
     }
     return @{ Outer=$rpf; Peds=$nested }
 }
 
 function Assert-DlcLayout($state) {
     $app = @($state.Outer.Root.Files | Where-Object Name -ieq 'appdata.xml')
-    if ($app.Count -ne 1) { throw 'Не найден стандартный appdata.xml AddonPeds.' }
+    if ($app.Count -ne 1) { throw "Не найден стандартный appdata.xml в $pack." }
     $xml = [xml][Text.Encoding]::UTF8.GetString($state.Outer.ExtractFile($app[0])).TrimStart([char]0xfeff)
     $files = @($xml.SelectNodes('/CDataFileMgr__ContentsOfDataFileXml/dataFiles/Item'))
     $enable = @($xml.SelectNodes('//filesToEnable/Item') | ForEach-Object InnerText)
-    foreach ($pair in @{ PEDSTREAM_FILE='o_addonpeds:/peds.rpf'; PED_METADATA_FILE='user:/UserMods/ap_m.xml' }.GetEnumerator()) {
+    foreach ($pair in @{ PEDSTREAM_FILE=('o_' + $pack + ':/peds.rpf'); PED_METADATA_FILE='user:/UserMods/ap_m.xml' }.GetEnumerator()) {
         $entries = @($files | Where-Object { $_.fileType -eq $pair.Key -and $_.filename -eq $pair.Value })
         if ($entries.Count -ne 1 -or ($entries[0].disabled.value -eq 'true' -and $pair.Value -notin $enable)) {
-            throw "В appdata.xml не подтверждено подключение $($pair.Value). Проверьте AddonPeds."
+            throw "В appdata.xml не подтверждено подключение $($pair.Value). Проверьте DLC $pack."
         }
     }
 }
@@ -232,7 +239,9 @@ function Recover-Transaction([string]$journalPath, [string]$archivePath, [string
 $jobXml = [xml][IO.File]::ReadAllText((Get-Item -LiteralPath $Job).FullName)
 $game = [IO.Path]::GetFullPath([string]$jobXml.Job.Game)
 $metadata = [IO.Path]::GetFullPath([string]$jobXml.Job.Metadata)
-$archive = [IO.Path]::Combine($game,'mods','update','x64','dlcpacks','addonpeds','dlc.rpf')
+[void][Reflection.Assembly]::LoadFrom((Join-Path $PSScriptRoot 'PedImporter.exe'))
+$pack = [ModPack.PedImporter.Catalog]::ResolvePack($game,[string]$jobXml.Job.Pack)
+$archive = [ModPack.PedImporter.Catalog]::ArchivePath($game,$pack)
 $favorite = [IO.Path]::Combine($game,'menyooStuff','FavouritePeds.xml')
 $journalPath = $archive + '.pedimporter-transaction.xml'
 $lastPath = $archive + '.pedimporter-last.xml'
@@ -271,12 +280,11 @@ $models = @($jobXml.Job.Ped | ForEach-Object {
 })
 if (-not $models.Count) { throw 'Не выбраны педы для установки.' }
 Require-File ([IO.Path]::Combine($game,'GTA5.exe')) 'GTA V'
-Require-File $archive 'Архив AddonPeds'
-Require-File $metadata 'Регистрация AddonPeds (ap_m.xml)'
+Require-File $archive "Архив $pack"
+Require-File $metadata 'Список регистрации (ap_m.xml)'
 Require-File $core 'CodeWalker.Core.dll'
 if (-not [IO.Directory]::Exists($source)) { throw "Папка моделей не найдена: $source" }
 Check-Closed
-[void][Reflection.Assembly]::LoadFrom((Join-Path $PSScriptRoot 'PedImporter.exe'))
 $core = [ModPack.PedImporter.CodeWalkerPackage]::Resolve($core)
 $coreHash = File-Hash $core
 if ([IO.Path]::GetFileName($core) -ine 'CodeWalker.Core.dll') { throw 'Выберите CodeWalker.Core.dll из папки CodeWalker.' }
@@ -335,7 +343,7 @@ $useFavorites = $favoriteHash -ne 'absent'
 if ($ApprovedPlan) {
     if ($approved.DocumentElement.Name -ne 'InstallPlan' -or [string]$approved.InstallPlan.game -ne $game -or
         [string]$approved.InstallPlan.source -ne $source -or [string]$approved.InstallPlan.metadata -ne $metadata -or
-        [string]$approved.InstallPlan.archiveHash -ne $archiveHash -or
+        [string]$approved.InstallPlan.archivePath -ne $archive -or [string]$approved.InstallPlan.archiveHash -ne $archiveHash -or
         [string]$approved.InstallPlan.metadataHash -ne $metadataHash -or
         [string]$approved.InstallPlan.favoriteHash -ne $favoriteHash) {
         throw 'Файлы установки изменились после предпросмотра. Проверьте модели заново.'
@@ -495,6 +503,7 @@ if ($PlanOutput) {
     $planRoot.SetAttribute('game',$game)
     $planRoot.SetAttribute('source',$source)
     $planRoot.SetAttribute('metadata',$metadata)
+    $planRoot.SetAttribute('archivePath',$archive)
     $planRoot.SetAttribute('archiveHash',$archiveHash)
     $planRoot.SetAttribute('metadataHash',$metadataHash)
     $planRoot.SetAttribute('favoriteHash',$favoriteHash)
@@ -628,7 +637,7 @@ try {
     Check-Closed
     $currentArchive = Get-Item -LiteralPath $archive
     if ($currentArchive.Length -ne $archiveLength -or $currentArchive.LastWriteTimeUtc -ne $archiveStamp) {
-        throw 'Архив AddonPeds изменился во время подготовки. Установка отменена.'
+        throw "Архив $pack изменился во время подготовки. Установка отменена."
     }
     if (-not [Linq.Enumerable]::SequenceEqual([byte[]][IO.File]::ReadAllBytes($metadata),[byte[]]$metaBytes)) {
         throw 'ap_m.xml изменился во время подготовки. Установка отменена.'

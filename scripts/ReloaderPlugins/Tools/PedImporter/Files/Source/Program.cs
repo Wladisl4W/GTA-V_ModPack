@@ -38,6 +38,9 @@ namespace ModPack.PedImporter
     {
         private readonly TextBox modelsPath = new TextBox { Dock = DockStyle.Fill };
         private readonly TextBox gamePath = new TextBox { Dock = DockStyle.Fill };
+        private readonly ComboBox archiveChoice = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 172 };
+        private string PackChoice { get { return archiveChoice.SelectedIndex == 1 ? "addonpeds" :
+            archiveChoice.SelectedIndex == 2 ? "pedselector" : ""; } }
         private readonly TextBox codeWalkerPath = new TextBox { Dock = DockStyle.Fill };
         private readonly TextBox metadataPath = new TextBox { Dock = DockStyle.Fill };
         private readonly DataGridView grid = new DataGridView { Dock = DockStyle.Fill, AutoGenerateColumns = false,
@@ -64,7 +67,7 @@ namespace ModPack.PedImporter
             layout.Controls.Add(PathRow("Папка моделей", modelsPath, false), 0, 0);
             layout.Controls.Add(PathRow("Папка GTA V", gamePath, false), 0, 1);
             layout.Controls.Add(PathRow("CodeWalker (ZIP / DLL)", codeWalkerPath, true), 0, 2);
-            layout.Controls.Add(PathRow("AddonPeds ap_m.xml", metadataPath, true), 0, 3);
+            layout.Controls.Add(PathRow("Список ap_m.xml", metadataPath, true), 0, 3);
             grid.Columns.Add(new DataGridViewCheckBoxColumn { DataPropertyName = "Selected", HeaderText = "Выбрать", FillWeight = 40 });
             foreach (string field in new[] { "Name", "Files", "Streamed", "Status", "ArchiveStatus", "RegistrationStatus", "FavoriteStatus" })
             {
@@ -99,7 +102,10 @@ namespace ModPack.PedImporter
             });
             install.Click += async (s, e) => await Install();
             undo.Click += async (s, e) => await Restore();
-            actions.Controls.AddRange(new Control[] { scan, install, undo });
+            archiveChoice.Items.AddRange(new[] { "Архив автоматически", "AddonPeds", "Ped Selector" });
+            archiveChoice.SelectedIndex = 0;
+            gamePath.TextChanged += (s, e) => archiveChoice.SelectedIndex = 0;
+            actions.Controls.AddRange(new Control[] { archiveChoice, scan, install, undo });
             layout.Controls.Add(actions, 0, 5);
             layout.Controls.Add(progress, 0, 6);
             Controls.Add(layout);
@@ -124,15 +130,19 @@ namespace ModPack.PedImporter
                 SavePaths();
                 progress.AppendText("CodeWalker готов. " + Environment.NewLine);
                 if (!File.Exists(metadataPath.Text))
-                    progress.AppendText("Не найден список ap_m.xml. Проверьте настройку AddonPeds." + Environment.NewLine);
+                    progress.AppendText("Не найден список ap_m.xml. Для регистрации нужен действующий список из редактора педов." + Environment.NewLine);
                 if (string.IsNullOrWhiteSpace(gamePath.Text))
-                    progress.AppendText("Укажите папку GTA V с установленным AddonPeds." + Environment.NewLine);
+                    progress.AppendText("Укажите папку GTA V с установленным AddonPeds или Ped Selector." + Environment.NewLine);
                 else
                 {
-                    if (!File.Exists(Path.Combine(gamePath.Text, "mods", "update", "x64", "dlcpacks", "addonpeds", "dlc.rpf")))
-                        progress.AppendText("В выбранной папке нет архива AddonPeds." + Environment.NewLine);
+                    try
+                    {
+                        var pack = Catalog.ResolvePack(gamePath.Text, PackChoice);
+                        progress.AppendText("Найден архив " + Catalog.ArchivePath(gamePath.Text, pack) + Environment.NewLine);
+                    }
+                    catch (Exception ex) { progress.AppendText(ex.Message + Environment.NewLine); }
                     if (!File.Exists(Path.Combine(gamePath.Text, "scripts", "PedSelector.dll")))
-                        progress.AppendText("В scripts не найден PedSelector.dll." + Environment.NewLine);
+                        progress.AppendText("В scripts не найден PedSelector.dll. Проверьте папку игры и установку меню." + Environment.NewLine);
                 }
                 progress.AppendText("Выберите папку моделей и нажмите «Проверить модели»." + Environment.NewLine);
             }
@@ -187,7 +197,8 @@ namespace ModPack.PedImporter
             {
                 string game = Path.GetFullPath(gamePath.Text);
                 string metadata = Path.GetFullPath(metadataPath.Text);
-                string archive = Path.Combine(game, "mods", "update", "x64", "dlcpacks", "addonpeds", "dlc.rpf");
+                string pack = Catalog.ResolvePack(game, PackChoice);
+                string archive = Catalog.ArchivePath(game, pack);
                 bool pending = File.Exists(archive + ".pedimporter-transaction.xml");
                 string receipt = archive + (pending ? ".pedimporter-transaction.xml" : ".pedimporter-last.xml");
                 if (!File.Exists(receipt)) throw new InvalidOperationException("Для этой папки GTA нет записи об установке, которую можно откатить.");
@@ -207,7 +218,7 @@ namespace ModPack.PedImporter
                 installing = true;
                 Controls[0].Enabled = false;
                 job = Path.Combine(ToolData.DirectoryPath, "restore-" + Guid.NewGuid().ToString("N") + ".xml");
-                new XDocument(new XElement("Job", new XElement("Game", game), new XElement("Metadata", metadata))).Save(job);
+                new XDocument(new XElement("Job", new XElement("Game", game), new XElement("Pack", pack), new XElement("Metadata", metadata))).Save(job);
                 var messages = new Progress<string>(message => { progress.AppendText(message + Environment.NewLine); ToolData.Log(message); });
                 await Task.Run(() => InstallerWorker.Execute(job, null, null, pending, messages, pending ? null : hash));
                 models.Clear();
@@ -231,7 +242,8 @@ namespace ModPack.PedImporter
             try
             {
                 grid.EndEdit();
-                if (File.Exists(Path.Combine(gamePath.Text, "mods", "update", "x64", "dlcpacks", "addonpeds", "dlc.rpf.pedimporter-transaction.xml")))
+                string pack = Catalog.ResolvePack(gamePath.Text, PackChoice);
+                if (File.Exists(Catalog.ArchivePath(gamePath.Text, pack) + ".pedimporter-transaction.xml"))
                     throw new InvalidOperationException("Обнаружена прерванная запись. Сначала нажмите «Восстановление и откат».");
                 if (Process.GetProcessesByName("GTA5").Length > 0 ||
                     Process.GetProcessesByName("GTA5_Enhanced").Length > 0 ||
@@ -242,11 +254,12 @@ namespace ModPack.PedImporter
                 var missingType = selected.FirstOrDefault(m => m.PedType != "Male" && m.PedType != "Female");
                 if (missingType != null) throw new InvalidOperationException("Выберите Male или Female для " + missingType.Name + ".");
                 if (!File.Exists(codeWalkerPath.Text)) throw new FileNotFoundException("Укажите ZIP CodeWalker 30 dev46 или CodeWalker.Core.dll.");
-                if (!File.Exists(metadataPath.Text)) throw new FileNotFoundException("Укажите действующий AddonPeds ap_m.xml.");
+                if (!File.Exists(metadataPath.Text)) throw new FileNotFoundException("Укажите действующий список регистрации ap_m.xml из редактора педов.");
                 SavePaths();
                 job = Path.Combine(ToolData.DirectoryPath, "job-" + Guid.NewGuid().ToString("N") + ".xml");
                 planPath = job + ".plan.xml";
                 new XDocument(new XElement("Job", new XElement("Game", Path.GetFullPath(gamePath.Text)),
+                    new XElement("Pack", pack),
                     new XElement("Source", Path.GetFullPath(modelsPath.Text)),
                     new XElement("CodeWalkerCore", Path.GetFullPath(codeWalkerPath.Text)),
                     new XElement("Metadata", Path.GetFullPath(metadataPath.Text)),
@@ -374,7 +387,7 @@ namespace ModPack.PedImporter
             }).ToArray();
             string summary = "Моделей: " + plan.Root.Elements("Ped").Count() +
                 ((string)plan.Root.Attribute("selector") == "true" ? ". Ped Selector найден." : ". PedSelector.dll не найден, проверьте установку селектора.") +
-                "\nGTA V: " + (string)plan.Root.Attribute("game") + "\nРегистрация: " + (string)plan.Root.Attribute("metadata") + "\n" +
+                "\nАрхив: " + (string)plan.Root.Attribute("archivePath") + "\nРегистрация: " + (string)plan.Root.Attribute("metadata") + "\n" +
                 (drives.Length == 0 ? "Запись не требуется." : string.Join("; ", drives)) +
                 (spaceOk ? "" : "\nНедостаточно места для установки и резервных копий.");
             layout.Controls.Add(new Label { Text = summary, Dock = DockStyle.Fill }, 0, 0);
@@ -383,7 +396,7 @@ namespace ModPack.PedImporter
             grid.Columns.Add("name", "Модель");
             grid.Columns.Add("type", "Тип");
             grid.Columns.Add("streamed", "Streamed");
-            grid.Columns.Add("archive", "Архив AddonPeds");
+            grid.Columns.Add("archive", "Архив педов");
             grid.Columns.Add("registration", "Регистрация");
             grid.Columns.Add("favorite", "Избранное Menyoo");
             foreach (var row in plan.Root.Elements("Ped"))
@@ -432,6 +445,12 @@ namespace ModPack.PedImporter
                 {
                     string detail;
                     lock (errors) detail = errors.ToString().Trim();
+                    const string marker = "PED_IMPORT_ERROR: ";
+                    if (detail.StartsWith(marker, StringComparison.Ordinal))
+                    {
+                        ToolData.Log(detail);
+                        detail = detail.Substring(marker.Length).Split('\r', '\n')[0];
+                    }
                     throw new InvalidOperationException(detail.Length > 0 ? detail : "Установка завершилась с ошибкой. См. Import.log.");
                 }
             }

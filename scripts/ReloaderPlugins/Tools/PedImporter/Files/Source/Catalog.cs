@@ -22,6 +22,25 @@ namespace ModPack.PedImporter
 
     public static class Catalog
     {
+        public static string ArchivePath(string game, string pack)
+        {
+            if (pack != "addonpeds" && pack != "pedselector") throw new InvalidDataException("Неизвестный DLC педов.");
+            return Path.Combine(game, "mods", "update", "x64", "dlcpacks", pack, "dlc.rpf");
+        }
+
+        public static string ResolvePack(string game, string choice)
+        {
+            var found = new[] { "addonpeds", "pedselector" }.Where(p => File.Exists(ArchivePath(game, p))).ToArray();
+            if (!string.IsNullOrEmpty(choice))
+            {
+                if (!found.Contains(choice)) throw new FileNotFoundException("Не найден выбранный DLC педов: " + choice);
+                return choice;
+            }
+            if (found.Length == 0) throw new FileNotFoundException("В mods\\update\\x64\\dlcpacks не найден dlc.rpf для AddonPeds или Ped Selector. Проверьте папку GTA V и установку DLC.");
+            if (found.Length > 1) throw new InvalidOperationException("Найдены оба DLC. Выберите AddonPeds или Ped Selector в списке архивов.");
+            return found[0];
+        }
+
         private static readonly string[] Required = { ".ydd", ".ytd", ".yft", ".ymt" };
         public static List<PedModel> Scan(string directory)
         {
