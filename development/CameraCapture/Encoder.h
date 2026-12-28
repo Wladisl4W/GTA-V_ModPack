@@ -19,10 +19,44 @@ inline void checkRecordingSpace(ULONGLONG audioBytes = 0) {
 }
 
 struct Encoder {
+    enum class Codec { Nvenc, Cpu };
+    static const wchar_t* options(Codec codec) {
+        return codec == Codec::Nvenc
+            ? L" -c:v h264_nvenc -preset p5 -rc vbr -cq 16 -b:v 0"
+            : L" -c:v libx264 -preset veryfast -crf 16";
+    }
+
+    // An encoder listing cannot tell if the driver can open a session at
+    // the requested resolution. Probe before audio starts, without consuming
+    // a game frame or creating a partial output file.
+    static bool canEncode(const wchar_t* ffmpeg, UINT width, UINT height, Codec codec) {
+        std::wstring args = L"ffmpeg -nostdin -loglevel error -f lavfi -i color=black:s="
+            + std::to_wstring(width) + L"x" + std::to_wstring(height) + L":r=60"
+            L" -frames:v 1 -pix_fmt yuv420p" + options(codec) + L" -f null -";
+        STARTUPINFOW si{sizeof(si)};
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(ffmpeg, args.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                nullptr, nullptr, &si, &pi)) return false;
+        CloseHandle(pi.hThread);
+        winrt::handle child{pi.hProcess};
+        if (WaitForSingleObject(child.get(), 6000) != WAIT_OBJECT_0) {
+            TerminateProcess(child.get(), 1);
+            return false;
+        }
+        DWORD code = 1;
+        return GetExitCodeProcess(child.get(), &code) && code == 0;
+    }
+
+    static Codec choose(const wchar_t* ffmpeg, UINT width, UINT height) {
+        if (canEncode(ffmpeg, width, height, Codec::Nvenc)) return Codec::Nvenc;
+        if (canEncode(ffmpeg, width, height, Codec::Cpu)) return Codec::Cpu;
+        throw std::runtime_error("FFmpeg failed both NVENC and CPU H.264 probes");
+    }
+
     winrt::handle input, process;
     size_t frameBytes{};
     int written{};
-    void start(const wchar_t* ffmpeg, UINT width, UINT height) {
+    void start(const wchar_t* ffmpeg, UINT width, UINT height, Codec codec) {
         frameBytes = size_t(width) * height * 4;
         SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
         winrt::handle readPipe;
@@ -40,7 +74,7 @@ struct Encoder {
             L" -framerate 60 -i pipe:0 -f s16le -ar 48000 -ac 2 -i game.pcm -map 0:v -map 1:a"
             L" -vf scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"
             L" -colorspace bt709 -color_trc bt709 -color_primaries bt709 -color_range tv"
-            L" -c:v h264_nvenc -preset p5 -rc vbr -cq 16 -b:v 0"
+            + options(codec) +
             L" -fps_mode passthrough -video_track_timescale 60000 -c:a aac -b:a 320k"
             L" video.partial.mp4";
         winrt::check_bool(CreateProcessW(ffmpeg, args.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,

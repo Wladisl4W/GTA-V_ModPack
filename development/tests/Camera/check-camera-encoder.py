@@ -2,14 +2,15 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 
-def verify():
+def verify(ffmpeg="ffmpeg", ffprobe="ffprobe"):
     video = "video.mp4"
     if Path("video.partial.mp4").exists() or Path("game.pcm").exists():
         raise ValueError("Unfinished encoder output")
     streams = json.loads(subprocess.check_output([
-        "ffprobe", "-v", "error", "-show_streams", "-of", "json", video
+        ffprobe, "-v", "error", "-show_streams", "-of", "json", video
     ]))["streams"]
     v, a = streams
     if (v["codec_name"], v["width"], v["height"], v["pix_fmt"], v["color_range"],
@@ -20,7 +21,7 @@ def verify():
             abs(float(a["duration"]) - 61 / 60) > 0.001):
         raise ValueError(a)
     pts = subprocess.check_output([
-        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+        ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
         "packet=pts,dts", "-of", "csv=p=0", video
     ], text=True).splitlines()
     # B frames can arrive in a different order than they are displayed.
@@ -32,7 +33,7 @@ def verify():
     bars = [(16,128,128), (23,128,128), (30,128,128), (43,128,128), (126,128,128),
             (235,128,128), (63,102,240), (173,42,26), (32,240,118)]
     with subprocess.Popen([
-        "ffmpeg", "-v", "error", "-xerror", "-i", video, "-pix_fmt", "yuv420p",
+        ffmpeg, "-v", "error", "-xerror", "-i", video, "-pix_fmt", "yuv420p",
         "-f", "rawvideo", "-"
     ], stdout=subprocess.PIPE) as decoder:
         for i in range(61):
@@ -53,4 +54,4 @@ def verify():
 
 
 if __name__ == "__main__":
-    verify()
+    verify(*sys.argv[1:])

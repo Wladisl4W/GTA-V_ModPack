@@ -1,4 +1,4 @@
-param([switch]$Install, [switch]$TestEncoder)
+param([switch]$Install, [switch]$TestEncoder, [switch]$Publish)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $build = Join-Path $root 'development/.build/CameraCapture'
@@ -14,19 +14,31 @@ if ($LASTEXITCODE) { throw 'CMake configuration failed.' }
 & $cmake --build $build --config Release
 if ($LASTEXITCODE) { throw 'CameraCapture build failed.' }
 $binary = Join-Path $build 'Release/CameraCapture.exe'
+if ($Install -or $TestEncoder -or $Publish) {
+    . (Join-Path $root 'development/build/publish-tool.ps1')
+    $files = & (Join-Path $PSScriptRoot 'Get-FFmpeg.ps1') -Cache (Join-Path $build 'deps') -IncludeProbe:$TestEncoder
+    $files['CameraCapture.exe'] = $binary
+    $probe = $files['ffprobe.exe']
+    $files.Remove('ffprobe.exe')
+}
 if ($TestEncoder) {
     & $cmake --build $build --config Release --target CameraEncoderTest
     if ($LASTEXITCODE) { throw 'Encoder test build failed.' }
-    $scratch = Join-Path $build ('test-' + [guid]::NewGuid().ToString('N'))
-    [void][IO.Directory]::CreateDirectory($scratch)
-    Push-Location -LiteralPath $scratch
-    try {
-        & (Join-Path $build 'Release/CameraEncoderTest.exe') (Get-Command ffmpeg.exe).Source
-        if ($LASTEXITCODE) { throw "Encoder test failed in $scratch" }
-        & python (Join-Path $root 'development/tests/Camera/check-camera-encoder.py')
-        if ($LASTEXITCODE) { throw "Video verification failed in $scratch" }
+    foreach ($mode in @('auto', 'cpu')) {
+        $scratch = Join-Path $build ("test-$mode-" + [guid]::NewGuid().ToString('N'))
+        [void][IO.Directory]::CreateDirectory($scratch)
+        Push-Location -LiteralPath $scratch
+        try {
+            & (Join-Path $build 'Release/CameraEncoderTest.exe') $files['ffmpeg.exe'] $mode
+            if ($LASTEXITCODE) { throw "Encoder test failed in $scratch" }
+            & python (Join-Path $root 'development/tests/Camera/check-camera-encoder.py') $files['ffmpeg.exe'] $probe
+            if ($LASTEXITCODE) { throw "Video verification failed in $scratch" }
+        }
+        finally { Pop-Location }
     }
-    finally { Pop-Location }
+}
+if ($Publish) {
+    Publish-ModPackTool -Files $files -Destination (Join-Path $root 'scripts/ReloaderPlugins/Plugins/Camera/Tools')
 }
 if (!$Install) { Write-Output $binary; return }
 
@@ -34,9 +46,4 @@ $game = (Get-Content -LiteralPath (Join-Path $root 'development/config/modpack.l
 $module = Join-Path $game 'scripts/ReloaderPlugins/Plugins/Camera'
 if (!(Test-Path -LiteralPath (Join-Path $module 'Code/CameraPlugin.cs'))) { throw 'Deploy Camera before installing CameraCapture.' }
 if (Get-Process -Name CameraCapture -ErrorAction SilentlyContinue) { throw 'Wait for the current capture to end.' }
-$tools = Join-Path $module 'Tools'
-[void][System.IO.Directory]::CreateDirectory($tools)
-$dest = Join-Path $tools 'CameraCapture.exe'
-Copy-Item -LiteralPath $binary -Destination $dest
-if ((Get-FileHash -LiteralPath $dest).Hash -ne (Get-FileHash -LiteralPath $binary).Hash) { throw 'Binary verification failed.' }
-Write-Output "Installed and verified $dest"
+Publish-ModPackTool -Files $files -Destination (Join-Path $module 'Tools')

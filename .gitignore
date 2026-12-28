@@ -21,4 +21,8 @@ development/.build/
 # CI builds this DLL from source; keep local reference copies out of Git.
 /development/Loader/assets/Reloader.dll
 /scripts/ReloaderPlugins/Plugins/Camera/Tools/CameraCapture.exe
+/scripts/ReloaderPlugins/Plugins/Camera/Tools/ffmpeg.exe
+/scripts/ReloaderPlugins/Plugins/Camera/Tools/ffmpeg-LICENSE.txt
+/scripts/ReloaderPlugins/Plugins/Camera/Tools/ffmpeg-README.txt
+/scripts/ReloaderPlugins/Plugins/Camera/Tools/ffmpeg-source.tar.xz
 /scripts/ReloaderPlugins/Plugins/Prefabs/Assets/Sounds/

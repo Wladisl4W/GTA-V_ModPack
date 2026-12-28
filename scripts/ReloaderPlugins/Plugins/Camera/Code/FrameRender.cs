@@ -48,14 +48,19 @@ namespace ModPack.Camera.Services
             _deadline = Utils.NowMs() + 20000;
         }
 
-        private void Open()
+        private bool Open()
         {
-            string helper = Files.Combine(AppDomain.CurrentDomain.BaseDirectory,
-                "ReloaderPlugins", "Plugins", "Camera", "Tools", "CameraCapture.exe");
-            string ffmpeg = Files.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Microsoft", "WinGet", "Links", "ffmpeg.exe");
-            if (!File.Exists(helper)) throw new FileNotFoundException("CameraCapture missing", helper);
-            if (!File.Exists(ffmpeg)) throw new FileNotFoundException("ffmpeg missing", ffmpeg);
+            string tools = Files.Combine(AppDomain.CurrentDomain.BaseDirectory,
+                "ReloaderPlugins", "Plugins", "Camera", "Tools");
+            string helper = Files.Combine(tools, "CameraCapture.exe");
+            if (!File.Exists(helper)) return Fail("Восстанови CameraCapture.exe из архива в Camera/Tools.");
+            string ffmpeg = Files.Combine(tools, "ffmpeg.exe");
+            // A code-only update of an older installation may still use WinGet.
+            if (!File.Exists(ffmpeg))
+                ffmpeg = Files.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Microsoft", "WinGet", "Links", "ffmpeg.exe");
+            if (!File.Exists(ffmpeg)) return Fail("Восстанови ffmpeg.exe из архива в Camera/Tools.");
+            Logger.Info("MP4: FFmpeg " + ffmpeg);
             string id = Guid.NewGuid().ToString("N");
             _folder = Files.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
                 "GTA V", "Camera", DateTime.Now.ToString("yyyyMMdd-HHmmss-fff", Inv) + "-" + id.Substring(0, 6));
@@ -76,6 +81,7 @@ namespace ModPack.Camera.Services
                         game.MainWindowHandle.ToInt64(), game.Id, name, _frames, ffmpeg)
                 });
             }
+            return true;
         }
 
         internal override bool Update(int now, bool ready)
@@ -84,10 +90,11 @@ namespace ModPack.Camera.Services
             if (!_paused && Game.IsPaused) return Fail("Игра приостановлена.");
             if (wall > _deadline) return Fail(_settle ?
                 "Кадр " + _clock.Index + " не стабилизировался. Запись остановлена." : "Истекло время ожидания записи.");
-            if (_worker == null) Open();
+            if (_worker == null && !Open()) return false;
             int state = _view.ReadInt32(Status);
             bool exited = state != 4 && _worker.HasExited;
             if (exited) state = _view.ReadInt32(Status);
+            if (state == -3) return Fail("FFmpeg не смог запустить H.264 на видеокарте или процессоре. Проверь Camera/Tools.");
             if (state == -2) return Fail("Мало места на диске. Для записи нужен запас 2 ГиБ.");
             if (exited && state != 4)
                 return Fail("Запись остановлена. См. capture.log в папке видео.");

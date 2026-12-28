@@ -33,6 +33,12 @@ $files = @(Get-ChildItem -LiteralPath $modules -File -Recurse |
         $relativePath -notmatch '^ReloaderPlugins[\\/]Plugins[\\/]Misc[\\/]Assets[\\/]Wildlife[\\/]Sounds[\\/]'
     })
 if (!$files.Count) { throw 'modules is empty.' }
+$cameraTools = Join-Path $modules 'ReloaderPlugins/Plugins/Camera/Tools'
+foreach ($name in 'CameraCapture.exe','ffmpeg.exe','ffmpeg-LICENSE.txt','ffmpeg-README.txt','ffmpeg-source.tar.xz') {
+    if ($files.FullName -notcontains (Join-Path $cameraTools $name)) {
+        throw "Missing Camera runtime file in release: $name"
+    }
+}
 foreach ($file in $files) {
     if ($file.FullName -match '[\\/]Data[\\/]' -or $file.Name -match '\.(?:log|bak|dmp)$') {
         throw "User data or diagnostics found in modules: $($file.FullName)"

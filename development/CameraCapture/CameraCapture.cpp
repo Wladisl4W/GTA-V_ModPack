@@ -28,7 +28,7 @@ using namespace winrt::Windows::Graphics::DirectX::Direct3D11;
 struct Channel {
     volatile LONG command;  // 0 wait, 1 sound, 2 video, -1 abort
     volatile LONG requested;
-    volatile LONG status;   // -2 low disk space, 1 ready, 2 recording audio, 3 video ready, 4 finished
+    volatile LONG status;   // -3 no encoder, -2 low disk space, 1 ready, 2 recording audio, 3 video ready, 4 finished
     volatile LONG written;  // frames submitted to private staging slots
     volatile LONG sound;
     volatile LONG settle; // first frame, hard cut or spatial jump
@@ -231,6 +231,15 @@ static void run(int total, const wchar_t* ffmpeg) {
     fprintf(stderr, "WGC %d x %d client %d x %d at %d,%d\n", size.Width,size.Height,width,height,x,y);
     if (width < 640 || height < 360 || x < 0 || y < 0 || x + width > size.Width || y + height > size.Height)
         throw std::runtime_error("Invalid window dimensions");
+    Encoder::Codec codec;
+    try {
+        codec = Encoder::choose(ffmpeg, width, height);
+    } catch (const std::runtime_error&) {
+        InterlockedExchange(&channel->status, -3);
+        throw;
+    }
+    fprintf(stderr, "Video encoder: %ls\n", Encoder::options(codec));
+    checkSession();
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = width; desc.Height = height; desc.MipLevels = desc.ArraySize = 1;
     desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM; desc.SampleDesc.Count = 1;
@@ -250,7 +259,7 @@ static void run(int total, const wchar_t* ffmpeg) {
     deadline = GetTickCount64() + 15000 + ULONGLONG(total) * 1000 / 60;
     audio.record(total);
     Encoder encoder;
-    encoder.start(ffmpeg, width, height);
+    encoder.start(ffmpeg, width, height, codec);
     InterlockedExchange(&channel->status, 3);
     auto started = GetTickCount64();
     int sent = 0;

@@ -4,7 +4,7 @@
 #include <cstdio>
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc != 2) return 1;
+    if (argc != 3) return 1;
     constexpr int width = 2560, height = 1440, frames = 61;
     try {
         ULARGE_INTEGER available{};
@@ -20,7 +20,13 @@ int wmain(int argc, wchar_t** argv) {
             audio[i] = short(((i / 2) % 120) * 120 - 7200);
         if (fwrite(audio.data(), sizeof(short), audio.size(), file) != audio.size() || fclose(file)) return 4;
         Encoder encoder;
-        encoder.start(argv[1], width, height);
+        auto codec = Encoder::choose(argv[1], width, height);
+        if (wcscmp(argv[2], L"cpu") == 0) {
+            if (!Encoder::canEncode(argv[1], width, height, Encoder::Codec::Cpu)) return 6;
+            codec = Encoder::Codec::Cpu;
+        }
+        printf("Testing %ls\n", Encoder::options(codec));
+        encoder.start(argv[1], width, height, codec);
         std::vector<BYTE> pixels(width * height * 4);
         // Full-range RGB patches for black, shadows, midtones, white and primaries.
         constexpr BYTE bars[][3] = {
