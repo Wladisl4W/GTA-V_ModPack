@@ -13,6 +13,9 @@ namespace ModPack.Camera
     public class SplineCamera
     {
         internal Func<bool> HasControl { get; set; }
+        // Video rendering supplies its own clock. Preview keeps its speed and loop.
+        internal double? ClipTimeMs { get; set; }
+        private bool _frameRender, _newShot;
         private CameraInterpolator _interpolator;
         private FadeStateMachine _fadeMachine;
         private GTA.Camera _mainCamera;
@@ -20,6 +23,7 @@ namespace ModPack.Camera
         private List<int> _durations = new List<int>();
         private List<int> _baseDurations = new List<int>();
         private List<NodeInterpMode> _nodeInterpModes = new List<NodeInterpMode>();
+        private readonly List<LinearStopTiming> _stopTimings = new List<LinearStopTiming>();
         private List<int> _nodeColors = new List<int>();
         private List<int> _nodeFovs = new List<int>();
         private int _defaultDuration = 5000;
@@ -31,7 +35,10 @@ namespace ModPack.Camera
         private int _startNodeIndex = 0;
         private int _startDelayMs;
         private long _startHoldUntilMs;
-        private Vector3 _previousPos;
+        // Reading back the camera on the tick it is moved can still return
+        // the previous transform. Streaming must target the requested pose.
+        internal Vector3 SamplePosition { get; private set; }
+        internal Vector3 SampleDirection { get; private set; }
         private Timer _renderSceneTimer;
         private Vector3 _lastStreamingFocusPos;
         private long _lastStreamingFocusMs;
@@ -134,6 +141,30 @@ namespace ModPack.Camera
         public List<int> GetDurations()
         {
             return new List<int>(_durations);
+        }
+
+        internal CameraPath CaptureClipPath()
+        {
+            return new CameraPath("Rockstar Editor", GetPositions(), GetRotations(),
+                new List<int>(_baseDurations), GetNodeInterpolationModes(), _defaultDuration,
+                _defaultFov, 1f, 0) { NodeFovs = GetNodeFovs(), NodeColors = GetNodeColors(),
+                    NodeStopTimings = GetStopTimings() };
+        }
+
+        internal void EndClip()
+        {
+            ClipTimeMs = null;
+            _frameRender = _newShot = false;
+            _interpolator.Stop();
+            ResetDepthOfField();
+            ClearStreamingHdArea();
+        }
+
+        internal void PrepareRenderView()
+        {
+            _frameRender = _newShot = true;
+            _lastStreamingFocusMs = 0;
+            ResetDepthOfField();
         }
 
         public int NominalDurationMs
@@ -284,7 +315,8 @@ namespace ModPack.Camera
             AddNode(position, rotation, duration, interpolationMode, color, _defaultFov);
         }
 
-        public void AddNode(Vector3 position, Vector3 rotation, int duration, int interpolationMode, int color, int fov)
+        public void AddNode(Vector3 position, Vector3 rotation, int duration, int interpolationMode, int color, int fov,
+            LinearStopTiming timing = default(LinearStopTiming))
         {
             try
             {
@@ -308,7 +340,8 @@ namespace ModPack.Camera
                 _baseDurations.Add(duration);
                 int adjustedDuration = (int)Math.Max(0, duration / _currentSpeedMult);
                 _durations.Add(adjustedDuration);
-                _nodeInterpModes.Add((NodeInterpMode)NormalizeInterpolationMode(interpolationMode));
+                _nodeInterpModes.Add((NodeInterpMode)CameraInterpolator.NormalizeMode(interpolationMode));
+                _stopTimings.Add(timing);
                 _nodeColors.Add(color);
                 _nodeFovs.Add(fov);
                 _defaultDuration = duration;
@@ -348,6 +381,7 @@ namespace ModPack.Camera
                 _durations.Clear();
                 _baseDurations.Clear();
                 _nodeInterpModes.Clear();
+                _stopTimings.Clear();
                 _nodeColors.Clear();
                 _nodeFovs.Clear();
                 _startNodeIndex = 0;
@@ -368,6 +402,7 @@ namespace ModPack.Camera
                 var savedNodes = new List<Tuple<Vector3, Vector3>>(_nodes);
                 var savedBaseDurations = new List<int>(_baseDurations);
                 var savedModes = new List<NodeInterpMode>(_nodeInterpModes);
+                var savedTimings = GetStopTimings();
                 var savedColors = new List<int>(_nodeColors);
                 var savedFovs = new List<int>(_nodeFovs);
 
@@ -375,6 +410,7 @@ namespace ModPack.Camera
                 _durations.Clear();
                 _baseDurations.Clear();
                 _nodeInterpModes.Clear();
+                _stopTimings.Clear();
                 _nodeColors.Clear();
                 _nodeFovs.Clear();
 
@@ -384,7 +420,7 @@ namespace ModPack.Camera
                     int nodeMode = (savedModes.Count > i) ? (int)savedModes[i] : 0;
                     int nodeColor = (savedColors.Count > i) ? savedColors[i] : Color.White.ToArgb();
                     int nodeFov = (savedFovs.Count > i) ? savedFovs[i] : _defaultFov;
-                    AddNode(savedNodes[i].Item1, savedNodes[i].Item2, originalDuration, nodeMode, nodeColor, nodeFov);
+                    AddNode(savedNodes[i].Item1, savedNodes[i].Item2, originalDuration, nodeMode, nodeColor, nodeFov, savedTimings[i]);
                 }
                 Logger.Info("Spline rebuilt: " + _nodes.Count + " nodes");
             }
@@ -405,13 +441,23 @@ namespace ModPack.Camera
         {
             if (index >= 0 && index < _nodeInterpModes.Count)
             {
-                _nodeInterpModes[index] = (NodeInterpMode)NormalizeInterpolationMode(mode);
+                _nodeInterpModes[index] = (NodeInterpMode)CameraInterpolator.NormalizeMode(mode);
             }
         }
 
-        private static int NormalizeInterpolationMode(int mode)
+        internal List<LinearStopTiming> GetStopTimings()
         {
-            return (mode == 0 || mode == 1 || mode == 2) ? mode : 0;
+            return new List<LinearStopTiming>(_stopTimings);
+        }
+
+        internal LinearStopTiming GetStopTiming(int index)
+        {
+            return _stopTimings[index];
+        }
+
+        internal void SetStopTiming(int index, LinearStopTiming timing)
+        {
+            if (index >= 0 && index < _stopTimings.Count) _stopTimings[index] = timing;
         }
 
         public void SetNodeDuration(int index, int durationMs)
@@ -454,6 +500,7 @@ namespace ModPack.Camera
                 _baseDurations.RemoveAt(index);
                 _durations.RemoveAt(index);
                 _nodeInterpModes.RemoveAt(index);
+                _stopTimings.RemoveAt(index);
                 _nodeColors.RemoveAt(index);
                 _nodeFovs.RemoveAt(index);
                 if (_startNodeIndex > index) _startNodeIndex--;
@@ -473,6 +520,7 @@ namespace ModPack.Camera
             public Vector3 Rotation;
             public int Duration;
             public int Mode;
+            public LinearStopTiming StopTiming;
             public int Color;
             public int Fov;
         }
@@ -485,6 +533,7 @@ namespace ModPack.Camera
                 Rotation = _nodes[index].Item2,
                 Duration = _baseDurations[index],
                 Mode = (int)_nodeInterpModes[index],
+                StopTiming = _stopTimings[index],
                 Color = _nodeColors[index],
                 Fov = _nodeFovs[index]
             };
@@ -496,7 +545,8 @@ namespace ModPack.Camera
             _nodes.Insert(index, new Tuple<Vector3, Vector3>(node.Position, node.Rotation));
             _baseDurations.Insert(index, node.Duration);
             _durations.Insert(index, (int)Math.Max(0, node.Duration / _currentSpeedMult));
-            _nodeInterpModes.Insert(index, (NodeInterpMode)NormalizeInterpolationMode(node.Mode));
+            _nodeInterpModes.Insert(index, (NodeInterpMode)CameraInterpolator.NormalizeMode(node.Mode));
+            _stopTimings.Insert(index, node.StopTiming);
             _nodeColors.Insert(index, node.Color);
             _nodeFovs.Insert(index, node.Fov);
             if (_startNodeIndex > index) _startNodeIndex++;
@@ -513,6 +563,7 @@ namespace ModPack.Camera
                 _baseDurations.Insert(insertAt, _baseDurations[index]);
                 _durations.Insert(insertAt, _durations[index]);
                 _nodeInterpModes.Insert(insertAt, _nodeInterpModes[index]);
+                _stopTimings.Insert(insertAt, _stopTimings[index]);
                 _nodeColors.Insert(insertAt, _nodeColors[index]);
                 _nodeFovs.Insert(insertAt, _nodeFovs[index]);
                 Logger.Info("Node duplicated at index " + insertAt + ", total: " + _nodes.Count);
@@ -594,7 +645,7 @@ namespace ModPack.Camera
                 var durations = GetDurations();
                 var modes = GetNodeInterpolationModes();
                 var fovs = GetNodeFovs();
-                _interpolator.SetPath(positions, rotations, durations, modes, fovs);
+                _interpolator.SetPath(positions, rotations, durations, modes, fovs, _stopTimings);
                 _interpolator.SetStartNodeIndex(_startNodeIndex);
                 _interpolator.Start();
                 _startNodeIndex = 0;
@@ -632,11 +683,21 @@ namespace ModPack.Camera
             RestartInterpolator();
         }
 
-        public void EnterCameraView(Vector3 position)
+        public void EnterCameraView(Vector3 position, CameraPath clipPath = null)
         {
             _mainCamera.Position = position;
             _lastStreamingFocusMs = 0;
-            if (_nodes.Count >= 2)
+            if (clipPath != null)
+            {
+                SamplePosition = position;
+                SampleDirection = Utils.RotationToDirection(_mainCamera.Rotation);
+                CancelFovPreview();
+                _startNodeIndex = _startDelayMs = 0;
+                ClipTimeMs = 0;
+                _interpolator.SetPath(clipPath.Positions, clipPath.Rotations, clipPath.Durations,
+                    clipPath.NodeInterpolationModes, clipPath.NodeFovs, clipPath.NodeStopTimings);
+            }
+            else if (_nodes.Count >= 2)
             {
                 try
                 {
@@ -645,7 +706,7 @@ namespace ModPack.Camera
                     var durations = GetDurations();
                     var modes = GetNodeInterpolationModes();
                     var fovs = GetNodeFovs();
-                    _interpolator.SetPath(positions, rotations, durations, modes, fovs);
+                    _interpolator.SetPath(positions, rotations, durations, modes, fovs, _stopTimings);
                     Logger.Info("Interpolator ready: " + positions.Count + " waypoints");
                 }
                 catch (Exception ex)
@@ -677,6 +738,7 @@ namespace ModPack.Camera
                 }
                 catch (Exception ex)
                 {
+                    if (ClipTimeMs.HasValue) throw;
                     Logger.Error(ex, "Error in interpolator update");
                     try { GTA.UI.Notification.PostTicker("~r~Ошибка обновления камеры!", false, false); } catch { }
                 }
@@ -715,7 +777,6 @@ namespace ModPack.Camera
                             _mainCamera.Position = _nodes[_previewNodeIndex].Item1;
                             _mainCamera.Rotation = _nodes[_previewNodeIndex].Item2;
                             _mainCamera.FieldOfView = GetNodeFov(_previewNodeIndex);
-                            _previousPos = _mainCamera.Position;
                             UpdateDepthOfField(now);
                             UpdateRenderScene();
                             return;
@@ -725,19 +786,34 @@ namespace ModPack.Camera
                     }
                 }
                 if (now < _startHoldUntilMs) frameDelta = 0;
-                _interpolator.Advance(frameDelta);
-                _interpolator.UpdateAt(_interpolator.ElapsedMs, out interpPos, out interpRot, out interpFov);
+                if (ClipTimeMs.HasValue)
+                    _interpolator.SampleClip(ClipTimeMs.Value, out interpPos, out interpRot, out interpFov);
+                else
+                {
+                    _interpolator.Advance(frameDelta);
+                    _interpolator.UpdateAt(_interpolator.ElapsedMs, out interpPos, out interpRot, out interpFov);
+                }
 
+                if (_frameRender && !_newShot &&
+                    Services.WorldStepClock.Distant((interpPos - SamplePosition).LengthSquared()))
+                    PrepareRenderView();
+                if (ClipTimeMs.HasValue)
+                {
+                    SamplePosition = interpPos;
+                    SampleDirection = Utils.RotationToDirection(interpRot);
+                }
                 _mainCamera.Position = interpPos;
                 _mainCamera.Rotation = interpRot;
                 _mainCamera.FieldOfView = interpFov;
-                _previousPos = _mainCamera.Position;
 
-                UpdateDepthOfField(now);
+                // Autofocus follows movie time even if one readback is slow.
+                UpdateDepthOfField(_frameRender && ClipTimeMs.HasValue
+                    ? 1 + (long)Math.Round(ClipTimeMs.Value) : now);
                 UpdateRenderScene();
             }
             catch (Exception ex)
             {
+                if (ClipTimeMs.HasValue) throw;
                 Logger.Error(ex, "UpdateWithInterpolator: Critical error");
             }
         }
@@ -809,6 +885,25 @@ namespace ModPack.Camera
                 if (_fadeMachine != null && (_fadeMachine.State == FadeState.FadingOutExit || _fadeMachine.State == FadeState.Deactivating))
                     return;
 
+                if (_frameRender)
+                {
+                    Vector3 actual = SamplePosition;
+                    if (_newShot || (actual - _lastStreamingFocusPos).Length() > 0.25f)
+                    {
+                        CameraRenderer.UpdateFocusArea(actual);
+                        if (_newShot)
+                            Function.Call(Hash.REQUEST_COLLISION_AT_COORD, actual.X, actual.Y, actual.Z);
+                        if (_newShot || !_hdAreaActive || Utils.NowMs() - _lastStreamingFocusMs >= 100)
+                        {
+                            CameraRenderer.UpdateHdArea(actual + SampleDirection * 20f, 80f);
+                            _hdAreaActive = true;
+                            _lastStreamingFocusMs = Utils.NowMs();
+                        }
+                        _lastStreamingFocusPos = actual;
+                        _newShot = false;
+                    }
+                    return;
+                }
                 bool shouldRender = _renderSceneTimer.Enabled && _renderSceneTimer.Check();
                 if (shouldRender)
                 {

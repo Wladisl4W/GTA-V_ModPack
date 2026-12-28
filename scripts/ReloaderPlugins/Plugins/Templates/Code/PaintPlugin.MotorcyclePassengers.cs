@@ -22,7 +22,6 @@ namespace ModPack.Paint
         private int _motorcyclePassengerIndex, _motorcyclePassengerSeated, _motorcyclePassengerSkipped;
         private int _motorcyclePassengerStartedAt;
         private bool _motorcyclePassengerLoading;
-        private bool _motorcyclePassengerFromPreset;
 
         private struct PassengerAssignment
         {
@@ -84,8 +83,16 @@ namespace ModPack.Paint
                 throw new InvalidDataException("Invalid RainbowPaint passenger models");
         }
 
-        private bool StartMotorcyclePassengers(List<ModelExclusion> models, bool fromPreset)
+        private bool StartMotorcyclePassengers(PaintPreset preset)
         {
+            var models = preset.PassengerModels;
+            var selected = new HashSet<int>();
+            foreach (var model in preset.PassengerVehicles) selected.Add(model.Hash);
+            if (selected.Count == 0 && !preset.LegacyPassengerBikes)
+            {
+                Screen.ShowSubtitle("~y~Добавь модели в «Транспорт для пассажиров».", 3000);
+                return false;
+            }
             if (_motorcyclePassengerVehicles != null || models == null || models.Count == 0) return false;
             try
             {
@@ -109,8 +116,10 @@ namespace ModPack.Paint
                     try
                     {
                         if (vehicle != null && vehicle.Exists() && !vehicle.IsDead &&
-                            Function.Call<bool>(Hash.IS_THIS_MODEL_A_BIKE, vehicle.Model.Hash) &&
-                            !Function.Call<bool>(Hash.IS_THIS_MODEL_A_BICYCLE, vehicle.Model.Hash) &&
+                            (selected.Contains(vehicle.Model.Hash) ||
+                             (preset.LegacyPassengerBikes && selected.Count == 0 &&
+                              Function.Call<bool>(Hash.IS_THIS_MODEL_A_BIKE, vehicle.Model.Hash) &&
+                              !Function.Call<bool>(Hash.IS_THIS_MODEL_A_BICYCLE, vehicle.Model.Hash))) &&
                             Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, vehicle.Handle) > 0)
                             targets.Add(vehicle);
                     }
@@ -125,9 +134,8 @@ namespace ModPack.Paint
                 _motorcyclePassengerIndex = _motorcyclePassengerSeated = _motorcyclePassengerSkipped = 0;
                 _motorcyclePassengerStartedAt = Game.GameTime;
                 _motorcyclePassengerLoading = true;
-                _motorcyclePassengerFromPreset = fromPreset;
                 _motorcycleAssignments.Clear();
-                CrashDiagnostics.Event("RainbowPaint", "Motorcycle passengers started; bikes=" + targets.Count);
+                CrashDiagnostics.Event("RainbowPaint", "Preset passengers started; vehicles=" + targets.Count);
                 return true;
             }
             catch (Exception ex)
@@ -187,11 +195,6 @@ namespace ModPack.Paint
                     }
                     if (!Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, vehicle.Handle, 0, false))
                     {
-                        if (!_motorcyclePassengerFromPreset)
-                        {
-                            _motorcyclePassengerSkipped++;
-                            continue;
-                        }
                         int occupantHandle = Function.Call<int>(Hash.GET_PED_IN_VEHICLE_SEAT,
                             vehicle.Handle, 0, false);
                         if (occupantHandle == 0 || occupantHandle == Game.Player.Character.Handle)
@@ -207,7 +210,7 @@ namespace ModPack.Paint
                         }
                         occupant.Delete();
                         if (!Function.Call<bool>(Hash.IS_VEHICLE_SEAT_FREE, vehicle.Handle, 0, false))
-                            throw new InvalidOperationException("Motorcycle passenger seat remained occupied");
+                            throw new InvalidOperationException("Passenger seat remained occupied");
                     }
                     int hash = PickMotorcyclePassengerModel(vehicle.Position);
                     created = World.CreatePed(new Model(hash), vehicle.Position);
@@ -261,12 +264,8 @@ namespace ModPack.Paint
             _motorcycleLoadedPedModels = null;
             _motorcycleAssignments.Clear();
             _motorcyclePassengerLoading = false;
-            CrashDiagnostics.Event("RainbowPaint", "Motorcycle passengers finished; seated=" +
-                _motorcyclePassengerSeated + "; skipped=" + _motorcyclePassengerSkipped + "; bikes=" + total);
-            if (!_motorcyclePassengerFromPreset)
-                Screen.ShowSubtitle("~g~Пассажиры посажены: " + _motorcyclePassengerSeated +
-                    "~w~; пропущено: " + _motorcyclePassengerSkipped + ".", 4000);
-            _motorcyclePassengerFromPreset = false;
+            CrashDiagnostics.Event("RainbowPaint", "Preset passengers finished; seated=" +
+                _motorcyclePassengerSeated + "; skipped=" + _motorcyclePassengerSkipped + "; vehicles=" + total);
         }
 
         private void CancelMotorcyclePassengers()
@@ -276,7 +275,6 @@ namespace ModPack.Paint
             _motorcycleLoadedPedModels = null;
             _motorcycleAssignments.Clear();
             _motorcyclePassengerLoading = false;
-            _motorcyclePassengerFromPreset = false;
         }
 
         private void ReleaseMotorcyclePassengerModels()

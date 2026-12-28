@@ -16,6 +16,9 @@ namespace ModPack.Camera.Services
     public class CameraService
     {
         private readonly ControlSession _control = new ControlSession();
+        private FrameRender _clip;
+        private Vector3 _clipReturnPosition;
+        internal bool IsRenderingVideo { get { return _clip != null; } }
         private bool _splineExitPending;
         public bool HasControl { get { return _control.Held; } }
         public bool IsPlaybackRunning { get { return _splineCamWasUsed; } }
@@ -479,7 +482,75 @@ namespace ModPack.Camera.Services
             }
         }
 
+        internal bool StartRender()
+        {
+            try
+            {
+                if (_clip != null || HasControl || IsAnyCameraActive)
+                {
+                    GTA.UI.Screen.ShowSubtitle("~y~Дождись завершения записи или выхода из камеры.", 3000);
+                    return false;
+                }
+                if (SplineCamera == null || !SplineCamera.IsCameraAvailable ||
+                    SplineCamera.Nodes.Count < 2 || SplineCamera.NominalDurationMs <= 0)
+                {
+                    GTA.UI.Screen.ShowSubtitle("~y~Нужны хотя бы два узла и ненулевая длительность пути.", 3000);
+                    return false;
+                }
+                if (RockstarClip.IsRecording())
+                {
+                    GTA.UI.Screen.ShowSubtitle("~y~В GTA уже идёт запись или включён повтор.", 3000);
+                    return false;
+                }
+                // Following the camera teleports the player. Keep vehicles in the scene in place.
+                if (Game.Player.Character.IsInVehicle())
+                {
+                    GTA.UI.Screen.ShowSubtitle("~y~Перед записью выйди из транспорта.", 3000);
+                    return false;
+                }
+                long duration = SplineCamera.NominalDurationMs;
+                if (duration > 600000)
+                {
+                    GTA.UI.Screen.ShowSubtitle("~y~Для MP4 выбери путь до 10 минут.", 3000);
+                    return false;
+                }
+                return StartPlayback(new FrameRender(SplineCamera.CaptureClipPath(),
+                    _control.TimeScale, WorldStepClock.FrameCount(duration), SplineCamera));
+            }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "Camera: MP4 setup");
+                GTA.UI.Screen.ShowSubtitle("~r~Не удалось подготовить запись. Проверь журнал Camera.", 3500);
+                return false;
+            }
+        }
+
+        internal void CancelRender()
+        {
+            if (_clip == null) return;
+            EndControlImmediately();
+            GTA.UI.Screen.ShowSubtitle("Рендер MP4 остановлен.", 3000);
+        }
+
+        private void FinishClip()
+        {
+            var take = _clip;
+            _clip = null;
+            if (take == null) return;
+            try { take.Close(); }
+            catch (Exception ex) { Logger.Error(ex, "MP4: stop recording"); }
+            try { if (SplineCamera != null) SplineCamera.EndClip(); }
+            catch (Exception ex) { Logger.Error(ex, "MP4: reset camera"); }
+            try { if (_control.Valid) _control.Player.Position = _clipReturnPosition; }
+            catch (Exception ex) { Logger.Error(ex, "MP4: restore position"); }
+        }
+
         public bool StartPlayback()
+        {
+            return StartPlayback(null);
+        }
+
+        private bool StartPlayback(FrameRender take)
         {
             try
             {
@@ -496,7 +567,8 @@ namespace ModPack.Camera.Services
                     return false;
                 }
 
-                if (SplineCamera.Nodes.Count < 2)
+                int nodeCount = take == null ? SplineCamera.Nodes.Count : take.Path.Positions.Count;
+                if (nodeCount < 2)
                 {
                     GTA.UI.Notification.PostTicker("Сначала создайте минимум 2 узла!", false, false);
                     Logger.Warn("CameraService: StartPlayback rejected - only " + SplineCamera.Nodes.Count + " nodes");
@@ -504,13 +576,23 @@ namespace ModPack.Camera.Services
                 }
 
                 if (!_control.Acquire("Камера", true)) return false;
+                if (take != null)
+                {
+                    _clipReturnPosition = _control.Player.Position;
+                    _clip = take;
+                    _control.TimeScale(1f);
+                    _lastTimeScale = 1f;
+                }
                 _splineExitPending = false;
                 DevelopmentDiagnostics.State("Camera", "Path playback");
-                Logger.Info("CameraService: Starting playback with " + SplineCamera.Nodes.Count + " nodes");
+                Logger.Info("CameraService: Starting playback with " + nodeCount + " nodes");
                 _splineCamWasUsed = true;
                 _playbackStartMs = Utils.NowMs();
-                SplineCamera.EnterCameraView(Game.Player.Character.GetOffsetPosition(new Vector3(0f, 0f, 10f)));
+                SplineCamera.EnterCameraView(Game.Player.Character.GetOffsetPosition(new Vector3(0f, 0f, 10f)),
+                    take == null ? null : take.Path);
                 SetupPlayerForFollow();
+                if (take != null && !_isPlayerFollowing)
+                    throw new InvalidOperationException("Player follow setup failed");
                 return true;
             }
             catch (Exception ex)
@@ -524,6 +606,7 @@ namespace ModPack.Camera.Services
 
         public void StopPlayback()
         {
+            if (_clip != null) { CancelRender(); return; }
             _rotatingPropSync.Clear();
             if (SplineCamera != null) SplineCamera.CancelFovPreview();
             if (!_control.Held) return;
@@ -673,13 +756,15 @@ namespace ModPack.Camera.Services
             try
             {
                 long now = Utils.NowMs();
-                if (now - _lastFollowTeleportMs < FollowTeleportIntervalMs)
-                    return;
-                _lastFollowTeleportMs = now;
-
+                var render = _clip;
+                if (render == null ? now - _lastFollowTeleportMs < FollowTeleportIntervalMs : !render.NewPose) return;
                 var cam = SplineCamera.MainCamera;
-                Vector3 dir = Utils.RotationToDirection(cam.Rotation);
-                Game.Player.Character.Position = cam.Position + dir * 2.0f;
+                Vector3 target = render != null ? SplineCamera.SamplePosition + SplineCamera.SampleDirection * 2f
+                    : cam.Position + Utils.RotationToDirection(cam.Rotation) * 2f;
+                // Keep local effects aligned with movie time, including near water.
+                if (render != null && (_control.Player.Position - target).LengthSquared() < 0.000001f) return;
+                _lastFollowTeleportMs = now;
+                Game.Player.Character.Position = target;
             }
             catch (Exception ex)
             {
@@ -701,7 +786,7 @@ namespace ModPack.Camera.Services
                     int nodeMode = (path.NodeInterpolationModes.Count > i) ? path.NodeInterpolationModes[i] : 0;
                     int nodeColor = path.GetNodeColor(i);
                     int nodeFov = (path.NodeFovs != null && i < path.NodeFovs.Count) ? path.NodeFovs[i] : 50;
-                    SplineCamera.AddNode(nodes[i].Item1, nodes[i].Item2, dur, nodeMode, nodeColor, nodeFov);
+                    SplineCamera.AddNode(nodes[i].Item1, nodes[i].Item2, dur, nodeMode, nodeColor, nodeFov, path.GetStopTiming(i));
                 }
 
                 NodeDuration = path.DefaultDuration;
@@ -745,7 +830,21 @@ namespace ModPack.Camera.Services
                 if (IsSplineCamActive || _splineCamWasUsed || _splineExitPending)
                 {
                     if (SplineCamera != null && SplineCamera.MainCamera != null && SplineCamera.MainCamera.Exists())
+                    {
+                        if (_clip != null)
+                        {
+                            bool ready = IsSplineCamActive && SplineCamera.FadeState == FadeState.None;
+                            if (!_clip.Update(Game.GameTime, ready))
+                            {
+                                string message = _clip.Error == null ? _clip.Result : "~y~" + _clip.Error;
+                                EndControlImmediately();
+                                GTA.UI.Screen.ShowSubtitle(message, 4500);
+                                return;
+                            }
+                            SplineCamera.ClipTimeMs = _clip.TimeMs;
+                        }
                         SplineCamera.Update();
+                    }
                     else
                     {
                         DevelopmentDiagnostics.Event("Camera", "Stopped: camera entity missing");
@@ -759,12 +858,13 @@ namespace ModPack.Camera.Services
                     _splineExitPending = false;
                     _splineCamWasUsed = false;
                 }
-                if (_splineCamWasUsed && IsSplineCamActive &&
+                if (_clip == null && _splineCamWasUsed && IsSplineCamActive &&
                     CurrentSpeed < 1f && SplineCamera != null &&
                     SplineCamera.MainCamera != null && SplineCamera.MainCamera.Exists())
                     _rotatingPropSync.Update(SplineCamera.MainCamera.Position, CurrentSpeed);
                 else _rotatingPropSync.Clear();
-                UpdatePlayerFollow();
+                if (_clip == null || IsSplineCamActive) UpdatePlayerFollow();
+                if (_clip != null && IsSplineCamActive) _clip.AfterCameraUpdate();
 
                 if (IsSelectorActive || _selectorWasUsed || _selectorExitPending)
                 {
@@ -795,7 +895,9 @@ namespace ModPack.Camera.Services
             catch (Exception ex)
             {
                 Logger.Error(ex, "CameraService: Error in Update");
+                bool recording = _clip != null;
                 EndControlImmediately();
+                if (recording) GTA.UI.Screen.ShowSubtitle("~r~Ошибка записи. Проверь журнал Camera.", 3000);
             }
             finally
             {
@@ -818,7 +920,8 @@ namespace ModPack.Camera.Services
                 // При выходе из камеры (IsSplineCamActive=false) время всегда сбрасывается в 1.
                 if (!_control.Held) return;
                 float target = _control.OriginalTimeScale;
-                if (_splineCamWasUsed && IsSplineCamActive && SplineCamera != null)
+                if (_clip != null) target = 1f;
+                else if (_splineCamWasUsed && IsSplineCamActive && SplineCamera != null)
                 {
                     float s = CurrentSpeed;
                     if (s > 0.05f && s < 1f)
@@ -838,6 +941,7 @@ namespace ModPack.Camera.Services
 
         private void EndControlImmediately()
         {
+            FinishClip();
             if (!_control.Held) return;
             try
             {
@@ -856,7 +960,7 @@ namespace ModPack.Camera.Services
                 }
                 ScriptCameraDirector.StopRendering(false);
                 Function.Call(NativeHashes.RENDER_SCRIPT_CAMS, false, 0, 0, false, false);
-                Function.Call(NativeHashes.UNDO_SCREEN_FADE);
+                Function.Call(NativeHashes.UNDO_SCREEN_FADE, 0);
                 CameraRenderer.ClearFocus();
                 try { CameraRenderer.ClearHdArea(); } catch (Exception ex) { Logger.Debug("ClearHdArea warning: " + ex.Message); }
                 RestorePlayerState();
@@ -873,6 +977,7 @@ namespace ModPack.Camera.Services
 
         public void ResetAll()
         {
+            if (_clip != null) EndControlImmediately();
             _rotatingPropSync.Clear();
             try
             {
@@ -935,6 +1040,7 @@ namespace ModPack.Camera.Services
 
         public void Dispose()
         {
+            if (_clip != null) EndControlImmediately();
             _rotatingPropSync.Clear();
             try
             {

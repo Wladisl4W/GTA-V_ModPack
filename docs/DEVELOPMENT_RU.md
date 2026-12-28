@@ -17,7 +17,7 @@ modpack.cmd Map
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File development/build/package-release.ps1
 ```
 
-`Check` проверяет исходники компилятором, который использует GTA, и строит CrashWatcher в проекте разработки; переносимая папка не меняется. `Build` после успешной проверки копирует собранный `Reloader.dll` в `scripts`, публикует Ped Importer и PedToProp в `scripts/ReloaderPlugins/Tools` и обновляет CrashWatcher. Архив релиза содержит содержимое `scripts` и повторно проверяется после распаковки.
+`Check` проверяет исходники компилятором, который использует GTA, и строит CrashWatcher в проекте разработки; переносимая папка не меняется. `Build` после успешной проверки копирует собранный `Reloader.dll` в `scripts`, публикует Ped Importer и PedToProp в `scripts/ReloaderPlugins/Tools`, обновляет CrashWatcher и собирает `CameraCapture.exe` в `Camera/Tools`. Для последнего нужны CMake, Visual Studio с C++ и Windows SDK. Архив релиза содержит содержимое `scripts` и повторно проверяется после распаковки.
 
 Профильные проверки: `development/Loader/tests/test-reloader.ps1`, `development/tests/Core/test-modpack.ps1`, `development/tests/Core/test-storage.ps1`, `development/tests/Camera/test-camera-zero-duration.ps1`, `development/tests/Paint/test-rainbow-diagnostics.ps1`, а также `development/build/test-docs.py`, `development/build/test-data-ownership.py`, `development/build/test-update.ps1` и `development/build/test-project-map.ps1`. Сборка не подтверждает игровое поведение; после изменения меню проверяйте его в GTA и свежий журнал `_System/Diagnostics/Data/Loader/Logs/Reloader.log`.
 

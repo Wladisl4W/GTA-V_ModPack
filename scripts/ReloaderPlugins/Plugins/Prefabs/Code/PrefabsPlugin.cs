@@ -45,6 +45,7 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
     private int _releaseIndex;
     private int _releaseStartTime;
     private bool _rampSelecting;
+    private bool _truckRamp;
     private int _rampSelectionStartedAt;
     private bool _rampHasTarget;
     private Vector3 _rampStart;
@@ -96,7 +97,12 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
         var rampStart = new NativeItem("Поставить горку", "Наведи на верхнюю точку; синяя точка — начало, красная — конец.");
         rampStart.Activated += (s, e) => BeginRampSelection();
         _menu.Add(rampStart);
-        _menu.Closed += (s, e) => { if (CapturingPreset && !_preview && !_rampSelecting) CancelPresetPlacement(); };
+        var truck = new NativeItem("Длинная горка для грузовика", "Двойная длина, пологий спуск. S-повороты или спираль. Для стриминга нужно 96 свободных мест.");
+        truck.Activated += (s, e) => BeginRampSelection(true);
+        _menu.Add(truck);
+        InitDomino();
+        DominoButton(_menu, "~b~Портал в боулинговый шар", BeginPortal);
+        _menu.Closed += (s, e) => { if (CapturingPreset && !_portalPreview && !DominoBusy && !_preview && !_rampSelecting) CancelPresetPlacement(); };
         _pool.Add(_menu);
         InitializePrefabStreaming();
         InitializeBoxingGloves();
@@ -109,6 +115,8 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
             ReleaseNextBall();
             UpdatePrefabStreaming();
             UpdateBoxingGloves();
+            TickDomino();
+            TickPortals();
             if (_presetMenuPending && Game.GameTime - _presetMenuRequestedAt >= 200 &&
                 !Game.IsKeyPressed(Keys.Return))
             {
@@ -203,6 +211,8 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
    public void OnKeyDown(Keys key)
    {
             if (ModPack.Core.MenuTextInput.Active) return;
+        if (_portalPreview) { PortalKey(key); return; }
+        if (DominoBusy) { DominoKey(key); return; }
         if (key == Keys.Back && _preview)
         {
             CancelPreview();
@@ -315,13 +325,14 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
         CompletePresetPlacement(placement);
     }
 
-    private void BeginRampSelection()
+    private void BeginRampSelection(bool truck = false)
     {
         if (!IsSpoonerActive()) return;
         GTA.Camera camera = ScriptCameraDirector.RenderingCam;
         Vector3 forward = new Vector3(camera.Direction.X, camera.Direction.Y, 0f);
         if (forward.Length() < 0.01f) forward = new Vector3(0f, 1f, 0f);
         forward.Normalize();
+        _truckRamp = truck;
         _rampDirection = forward;
         _rampEndOffsetFactor = ((float)_random.NextDouble() * 2f - 1f) * 0.08f;
         _rampLateralWaves = null;
@@ -415,7 +426,7 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
         {
             var placement = new PrefabPlacement
             {
-                Kind = "Ramp", X = _rampStart.X, Y = _rampStart.Y, Z = _rampStart.Z,
+                Kind = "Ramp", TruckRamp = _truckRamp, X = _rampStart.X, Y = _rampStart.Y, Z = _rampStart.Z,
                 DirectionX = _rampDirection.X, DirectionY = _rampDirection.Y
             };
             _rampPreviewPoints = null;
@@ -516,6 +527,7 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
         float pieceLength = Math.Min(lengthX, lengthY);
         if (pieceLength < 0.5f) return null;
         _rampAlongX = lengthX <= lengthY;
+        if (_truckRamp) return BuildTruckRamp(pieceLength, Math.Max(lengthX, lengthY));
         float run = RampRun(pieceLength);
         float drop = RampDrop(run);
         if (_rampLateralWaves == null)
@@ -547,6 +559,41 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
         return null;
     }
 
+    private Vector3[] BuildTruckRamp(float length, float width)
+    {
+        const int steps = 96;
+        double pitch = RampSlopeDegrees * 0.7 * Math.PI / 180;
+        float stride = length * RampSpacingFactor * RampRunIntervals * 2 / steps;
+        Vector3 right = new Vector3(_rampDirection.Y, -_rampDirection.X, 0f);
+        // Keep the chosen path stable while aiming. The offset supplies a random sign and mode.
+        bool spiral = Math.Abs(_rampEndOffsetFactor) > 0.04f;
+        double sign = _rampEndOffsetFactor < 0 ? -1 : 1;
+        var points = new Vector3[steps + 1];
+        points[0] = _rampStart;
+        for (int attempt = 0; attempt < 12; attempt++)
+        {
+            for (int i = 1; i <= steps; i++)
+            {
+                double t = (i - 0.5) / steps;
+                double u = Math.Max(0, Math.Min(1, (t - 0.08) / 0.84));
+                double heading = spiral && attempt == 0
+                    ? 2 * Math.PI * u - Math.Sin(2 * Math.PI * u)
+                    : Math.Pow(0.84, attempt) * Math.Sin(4 * Math.PI * t);
+                heading *= sign;
+                Vector3 direction = _rampDirection * (float)Math.Cos(heading) + right * (float)Math.Sin(heading);
+                points[i] = points[i - 1] + direction * (stride * (float)Math.Cos(pitch))
+                    - new Vector3(0f, 0f, stride * (float)Math.Sin(pitch));
+            }
+            if (!RampShapeFits(points, length, width)) continue;
+            _rampEnd = points[steps];
+            _rampPreviewTangents = GetRampTangents(points);
+            _rampPreviewBanks = GetRampBankAngles(points);
+            LowerRampSeams(points);
+            return points;
+        }
+        return null;
+    }
+
     private Vector3[] GetRampTangents(Vector3[] points)
     {
         var tangents = new Vector3[points.Length];
@@ -554,7 +601,7 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
         {
             Vector3 tangent = i == 0
                 ? _rampDirection - new Vector3(0f, 0f,
-                    (float)Math.Tan(RampSlopeDegrees * Math.PI / 180.0))
+                    (float)Math.Tan((_truckRamp ? 0.7 : 1.0) * RampSlopeDegrees * Math.PI / 180.0))
                 : i == points.Length - 1 ? points[i] - points[i - 1]
                 : points[i + 1] - points[i - 1];
             tangent.Normalize();
@@ -768,6 +815,8 @@ public sealed partial class PrefabsPlugin : IGtaPlugin
         if (_streamSettingsMenu != null) MenuRegistry.Unregister("PrefabStreamerSettings", _streamSettingsMenu);
         StopPrefabStreaming();
         StopBoxingGloves();
+        ClearDomino(true);
+        ClearPortals(true);
         _rampSelecting = false;
         _rampPreviewPoints = null;
         Function.Call(Hash.SET_MODEL_AS_NO_LONGER_NEEDED,

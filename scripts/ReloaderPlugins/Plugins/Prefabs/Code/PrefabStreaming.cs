@@ -13,6 +13,7 @@ namespace ModPack.Prefabs
 {
     public sealed class PrefabPlacement
     {
+        public bool TruckRamp { get; set; }
         public string Kind { get; set; }
         public float X { get; set; }
         public float Y { get; set; }
@@ -20,11 +21,14 @@ namespace ModPack.Prefabs
         public float DirectionX { get; set; }
         public float DirectionY { get; set; }
         public float Spacing { get; set; }
+        public List<int> DominoModels { get; set; }
         public float Radius { get; set; }
 
         public PrefabPlacement Copy()
         {
-            return (PrefabPlacement)MemberwiseClone();
+            var copy = (PrefabPlacement)MemberwiseClone();
+            if (DominoModels != null) copy.DominoModels = new List<int>(DominoModels);
+            return copy;
         }
     }
 
@@ -45,9 +49,13 @@ namespace ModPack.Prefabs
             _pendingPresetPlacements.Clear();
             if (placements == null || placements.Count == 0) return;
             foreach (PrefabPlacement placement in placements)
-                if (placement != null && (placement.Kind == "Balls" || placement.Kind == "BowlingBalls" || placement.Kind == "Ramp"))
+                if (placement != null && placement.Kind == "Domino" && placement.DominoModels != null)
+                    AddDomino(placement.Copy(), true);
+                else if (placement != null && placement.Kind == "Portal")
+                    _portals.Add(new BallPortal(placement, true));
+                else if (placement != null && (placement.Kind == "Balls" || placement.Kind == "BowlingBalls" || placement.Kind == "Ramp"))
                     _pendingPresetPlacements.Add(placement.Copy());
-            if (_pendingPresetPlacements.Count == 0) return;
+            if (_pendingPresetPlacements.Count == 0 && !_portals.Any(p => p.Stream) && !_dominos.Any(d => d.Stream)) return;
             _pendingPresetStartedAt = Game.GameTime;
             _streamEnabled = true;
             _streamToggle.Title = "~r~Выключить стриминг";
@@ -117,9 +125,10 @@ namespace ModPack.Prefabs
             float[] oldLateral = _rampLateralWaves, oldHeight = _rampHeightWaves;
             Vector3[] oldTangents = _rampPreviewTangents;
             float[] oldBanks = _rampPreviewBanks;
-            bool oldAlongX = _rampAlongX;
+            bool oldAlongX = _rampAlongX, oldTruck = _truckRamp;
             try
             {
+                _truckRamp = placement.TruckRamp;
                 _rampStart = new Vector3(placement.X, placement.Y, placement.Z);
                 _rampDirection = new Vector3(placement.DirectionX, placement.DirectionY, 0f);
                 if (_rampDirection.Length() < 0.5f) throw new InvalidDataException("Invalid ramp direction");
@@ -146,13 +155,13 @@ namespace ModPack.Prefabs
                 _rampStart = oldStart; _rampDirection = oldDirection; _rampEnd = oldEnd;
                 _rampEndOffsetFactor = oldOffset; _rampLateralWaves = oldLateral;
                 _rampHeightWaves = oldHeight; _rampPreviewTangents = oldTangents;
-                _rampPreviewBanks = oldBanks; _rampAlongX = oldAlongX;
+                _rampPreviewBanks = oldBanks; _rampAlongX = oldAlongX; _truckRamp = oldTruck;
             }
         }
 
         public bool BeginPresetPlacement(Action<PrefabPlacement> completed, Action cancelled)
         {
-            if (!IsSpoonerActive() || _preview || _rampSelecting)
+            if (!IsSpoonerActive() || _portalPreview || DominoBusy || _preview || _rampSelecting)
             {
                 GTA.UI.Screen.ShowSubtitle("~y~Открой Object Spooner (F9) и повтори выбор префаба.", 3500);
                 return false;
@@ -161,7 +170,7 @@ namespace ModPack.Prefabs
             _presetPlacementCancelled = cancelled;
             _presetMenuPending = true;
             _presetMenuRequestedAt = Game.GameTime;
-            GTA.UI.Screen.ShowSubtitle("~b~Выбери стенку или горку; Enter запомнит место без создания объектов.", 4500);
+            GTA.UI.Screen.ShowSubtitle("~b~Выбери префаб; Enter запомнит место без создания объектов.", 4500);
             return true;
         }
 
@@ -360,7 +369,7 @@ namespace ModPack.Prefabs
                 GTA.UI.Screen.ShowSubtitle("~r~Не удалось проверить объекты: " + ex.Message, 3500);
                 return;
             }
-            if (_streamGroups.Count == 0)
+            if (_streamGroups.Count == 0 && !_portals.Any(p => p.Near(origin, scanSquared)) && !_dominos.Any(d => d.Near(origin, scanSquared)))
             {
                 GTA.UI.Screen.ShowSubtitle("~y~Поставленные горки и мячики в радиусе сканирования не найдены.", 3500);
                 return;
@@ -369,7 +378,9 @@ namespace ModPack.Prefabs
             _streamToggle.Title = "~r~Выключить стриминг";
             _streamToggle.Description = "Остановить поток и удалить его объекты";
             _streamCheckAt = 0;
-            int count = _streamGroups.Sum(group => group.Pieces.Count);
+            foreach (var row in _dominos) if (row.Near(origin, scanSquared)) row.Stream = true;
+            foreach (var gate in _portals) if (gate.Near(origin, scanSquared)) gate.Stream = true;
+            int count = _portals.Count(p => p.Stream) + _streamGroups.Sum(group => group.Pieces.Count) + 20 * _dominos.Count(d => d.Stream);
             GTA.UI.Screen.ShowSubtitle("~g~Стриминг префабов включён: ~w~" + count + " объектов.", 2500);
         }
 
@@ -447,6 +458,8 @@ namespace ModPack.Prefabs
         private void StopPrefabStreaming()
         {
             _pendingPresetPlacements.Clear();
+            ClearDomino(false);
+            ClearPortals(false);
             if (!_streamEnabled) return;
             int rampHash = unchecked((int)StringHash.AtStringHash(RampModelName));
             foreach (StreamedGroup group in _streamGroups)

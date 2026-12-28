@@ -28,7 +28,7 @@ CODE_PREFIXES = {
     "SharkRider": ("Misc/Code/Wildlife/",),
     "SlowMo": ("Misc/Code/SlowMo/",),
     "VehicleSmoke": ("Misc/Code/VehicleSmoke/",),
-    "Weapons": ("Misc/Code/Weapons/",),
+    "Weapons": ("Misc/Code/Weapons/", "Misc/Code/Strikes/"),
     "QuickPresetPaint": ("Misc/Code/QuickPresetPaint/",),
     "RemoveDroppedPeds": ("Optimization/Code/Cleanup/",),
     "FrozenDynamic": ("Optimization/Code/PedControl/",),
@@ -54,7 +54,10 @@ def check():
         text = file.read_text(encoding="utf-8-sig")
         for owner, name in re.findall(r'PluginStorage\.FilePath\("([^"]+)",\s*"([^"]+)"\)', text):
             assert owner in ALIASES, f"Unknown storage key: {file}: {owner}"
-            assert relative.startswith(CODE_PREFIXES[owner]), f"Wrong owner: {relative}: {owner}"
+            shared_sound_lookup = (relative, owner, name) == (
+                "Prefabs/Code/BoxingGloveTrap.cs", "Weapons", "Strikes.json"
+            )
+            assert relative.startswith(CODE_PREFIXES[owner]) or shared_sound_lookup, f"Wrong owner: {relative}: {owner}"
             assert Path(name).name == name and name, f"Nested storage name: {file}: {name}"
             count += 1
     assert count >= 15, f"Storage calls unexpectedly missing: {count}"

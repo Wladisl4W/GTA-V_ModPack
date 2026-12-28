@@ -52,7 +52,7 @@ namespace ModPack.VehicleSmoke
         private Vehicle _vehicle;
         private readonly int[] _fx = new int[8];
         private int _nextFxRetry;
-        private int _nextRainbowUpdate, _rainbowStartTime;
+        private int _nextColorUpdate, _rainbowStartTime;
         private bool _on, _wasDown, _rainbow;
         private Color _color;
 
@@ -89,7 +89,7 @@ namespace ModPack.VehicleSmoke
             if (!SafeFiles.Exists(_settingsPath)) Save();
             _menu = new NativeMenu("Дымовая завеса", "Mouse5 — включить/выключить");
             var enabled = new NativeCheckboxItem("Включить мод", "Разрешить дымовую завесу на Mouse5", _settings.Enabled);
-            var match = new NativeCheckboxItem("Цвет основной краски", "Если выключено, при каждом включении выбирается случайный цвет", _settings.MatchPrimary);
+            var match = new NativeCheckboxItem("Цвет основной краски", "Дым меняет цвет вместе с кузовом. Если выключено, цвет выбирается случайно при включении.", _settings.MatchPrimary);
             var rainbowChance = new NativeListItem<int>("Шанс радужного дыма", "При каждом включении Mouse5, от 0 до 100%", RainbowChances);
             rainbowChance.SelectedIndex = _settings.RainbowChance.Value;
             var exhaust = new NativeCheckboxItem("Дым из выхлопных труб", "Выпускать дым из найденных выхлопных труб", _settings.FromExhaust);
@@ -119,17 +119,20 @@ namespace ModPack.VehicleSmoke
                 try { StartFx(); }
                 catch (Exception ex) { PluginLog.Error("VehicleSmoke effect", ex); Stop(); }
             }
-            if (_on && _rainbow && Game.GameTime >= _nextRainbowUpdate)
+            if (_on && (_rainbow || _settings.MatchPrimary) && Game.GameTime >= _nextColorUpdate)
             {
-                _nextRainbowUpdate = Game.GameTime + 50;
+                _nextColorUpdate = Game.GameTime + 50;
                 try
                 {
-                    _color = RainbowColor(unchecked(Game.GameTime - _rainbowStartTime));
-                    foreach (int fx in _fx)
-                        if (fx != 0) Function.Call(Hash.SET_PARTICLE_FX_LOOPED_COLOUR, fx,
-                            _color.R / 255f, _color.G / 255f, _color.B / 255f, false);
+                    Color next = _rainbow ? RainbowColor(unchecked(Game.GameTime - _rainbowStartTime))
+                        : PrimaryColor(_vehicle);
+                    if (next.ToArgb() != _color.ToArgb())
+                    {
+                        _color = next;
+                        foreach (int fx in _fx) ColorFx(fx, next);
+                    }
                 }
-                catch (Exception ex) { PluginLog.Error("VehicleSmoke rainbow", ex); Stop(); }
+                catch (Exception ex) { PluginLog.Error("VehicleSmoke color", ex); Stop(); }
             }
             if (!pressed || !_settings.Enabled || Game.IsPaused || _menu.Visible || MenuTextInput.Active ||
                 ScriptCameraDirector.RenderingCam != null) return;
@@ -145,7 +148,7 @@ namespace ModPack.VehicleSmoke
             {
                 _rainbow = _random.Next(100) < _settings.RainbowChance.Value;
                 _rainbowStartTime = Game.GameTime;
-                _nextRainbowUpdate = Game.GameTime + 50;
+                _nextColorUpdate = Game.GameTime + 50;
                 _color = _rainbow ? RainbowColor(0) : _settings.MatchPrimary ? PrimaryColor(vehicle) :
                     Color.FromArgb(_random.Next(80, 256), _random.Next(80, 256), _random.Next(80, 256));
                 _vehicle = vehicle;

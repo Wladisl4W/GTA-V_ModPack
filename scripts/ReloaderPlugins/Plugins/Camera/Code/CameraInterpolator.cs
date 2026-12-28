@@ -5,16 +5,30 @@ using GTA.Math;
 
 namespace ModPack.Camera
 {
+    // A value type so duplicated nodes and recording snapshots own their settings.
+    [Serializable]
+    public struct LinearStopTiming
+    {
+        private int? _entry, _exit;
+        public int EntryPercent
+        {
+            get { return _entry ?? 15; }
+            set { _entry = Math.Max(0, Math.Min(100, value)); }
+        }
+        public int ExitPercent
+        {
+            get { return _exit ?? 15; }
+            set { _exit = Math.Max(0, Math.Min(100, value)); }
+        }
+    }
+
     /// <summary>
     /// Camera path interpolation modeled after Rockstar Editor blend markers.
-    /// Linear segments stay exact and predictable. SmoothStop keeps the node
+    /// Linear markers retain the original timing. SmoothStop keeps the node
     /// exact and eases to/from a full stop. SmoothNoStop treats the marker as
     /// an approximate guide point, like Rockstar Editor Smooth Blend: the
     /// camera bends near it instead of being forced to hit it exactly.
-    /// Rotation: the look direction is slerped (constant angular velocity),
-    /// roll is lerped along the shortest path. Per-component Euler lerp is
-    /// NOT used because it bends the view direction whenever more than one
-    /// axis changes at once.
+    /// Angles use the short arc across the +/-180 degree seam.
     /// </summary>
     public class CameraInterpolator
     {
@@ -22,6 +36,7 @@ namespace ModPack.Camera
         private List<Vector3> _rotations;
         private List<int> _durations;
         private List<int> _nodeModes;
+        private List<LinearStopTiming> _stopTimings;
         private List<int> _fovs;
         private bool _isPlaying = false;
         private long _playbackElapsedMs = 0;
@@ -36,7 +51,6 @@ namespace ModPack.Camera
 
         public bool IsPlaying { get { return _isPlaying; } }
         public float PlaybackProgress { get; private set; }
-
         // Accumulated playback time in ms. Advanced by the caller each active
         // frame (clamped frame delta). Playback pauses automatically whenever
         // no Update is fed instead of jumping forward by wall-clock time.
@@ -74,7 +88,8 @@ namespace ModPack.Camera
             SetPath(positions, rotations, durations, nodeModes, null);
         }
 
-        public void SetPath(List<Vector3> positions, List<Vector3> rotations, List<int> durations, List<int> nodeModes, List<int> fovs)
+        public void SetPath(List<Vector3> positions, List<Vector3> rotations, List<int> durations, List<int> nodeModes, List<int> fovs,
+            List<LinearStopTiming> stopTimings = null)
         {
             try
             {
@@ -92,11 +107,14 @@ namespace ModPack.Camera
                     _durations.Add(Math.Max(0, durations[i]));
 
                 _nodeModes = new List<int>();
+                _stopTimings = new List<LinearStopTiming>(_positions.Count);
                 int modeCount = (nodeModes != null) ? nodeModes.Count : 0;
                 for (int i = 0; i < _positions.Count; i++)
                 {
                     int mode = (i < modeCount) ? nodeModes[i] : _interpMode;
                     _nodeModes.Add(NormalizeMode(mode));
+                    _stopTimings.Add(stopTimings != null && i < stopTimings.Count
+                        ? stopTimings[i] : new LinearStopTiming());
                 }
 
                 _fovs = new List<int>();
@@ -160,7 +178,25 @@ namespace ModPack.Camera
             UpdateAt(_playbackElapsedMs, out position, out rotation, out fov);
         }
 
+        internal void SampleClip(double elapsedMs, out Vector3 position, out Vector3 rotation, out float fov)
+        {
+            if (_isPlaying && _totalDurationMs > 0 && elapsedMs >= _totalDurationMs)
+            {
+                int last = _positions.Count - 1;
+                position = _positions[last];
+                rotation = _rotations[last];
+                fov = _fovs[last];
+                return;
+            }
+            UpdateAt(elapsedMs, out position, out rotation, out fov);
+        }
+
         public void UpdateAt(long elapsedMs, out Vector3 position, out Vector3 rotation, out float fov)
+        {
+            UpdateAt((double)elapsedMs, out position, out rotation, out fov);
+        }
+
+        private void UpdateAt(double elapsedMs, out Vector3 position, out Vector3 rotation, out float fov)
         {
             position = Vector3.Zero;
             rotation = Vector3.Zero;
@@ -227,6 +263,11 @@ namespace ModPack.Camera
                     return;
                 }
 
+                if (GetNodeMode(currentSegment) == 3 || GetNodeMode(currentSegment + 1) == 3)
+                {
+                    // Use the same timeline for translation, rotation and FOV.
+                    t = (float)LinearStopProgress(currentSegment, segmentElapsedMs / segmentDurationMs);
+                }
                 float interpT = ApplyStopTiming(currentSegment, t);
 
                 position = InterpolatePosition(currentSegment, t);
@@ -244,6 +285,12 @@ namespace ModPack.Camera
             }
         }
 
+        private static double RampIntegral(double ms, double width)
+        {
+            double x = Math.Min(1.0, ms / width);
+            return width * x * (1.0 - x * x * (1.0 - 0.5 * x));
+        }
+
         private int GetNodeMode(int node)
         {
             if (_nodeModes != null && node >= 0 && node < _nodeModes.Count)
@@ -251,9 +298,39 @@ namespace ModPack.Camera
             return NormalizeMode(_interpMode);
         }
 
-        private static int NormalizeMode(int mode)
+        internal static int NormalizeMode(int mode)
         {
-            return (mode == 0 || mode == 1 || mode == 2) ? mode : 0;
+            return mode >= 0 && mode <= 3 ? mode : 0;
+        }
+
+        private double LinearStopProgress(int segment, double t)
+        {
+            int start = GetNodeMode(segment), end = GetNodeMode(segment + 1);
+            int exit = start == 3 ? _stopTimings[segment].ExitPercent : 0;
+            int entry = end == 3 ? _stopTimings[segment + 1].EntryPercent : 0;
+            if (t <= 0 || t >= 1 || exit + entry == 0) return t;
+
+            // Integrate a smoothstep velocity ramp at each edge. Normalise by
+            // its area so the camera reaches B at exactly the specified time.
+            double span = Math.Max(100, exit + entry);
+            double a = exit / span, b = entry / span;
+            double area = 1 - (a + b) * 0.5;
+            double distance = t;
+            if (a > 0) distance -= RampIntegral(t, a);
+            if (b > 0) distance -= b * 0.5 - RampIntegral(1 - t, b);
+            double u = distance / area;
+
+            // Only a neighbouring arc needs a matched tangent. Linear
+            // markers never add an acceleration or braking phase.
+            if (start == 2) u = MatchNonStopEdge(u, area);
+            if (end == 2) u = 1 - MatchNonStopEdge(1 - u, area);
+            return Math.Max(0, Math.Min(1, u));
+        }
+
+        private static double MatchNonStopEdge(double u, double area)
+        {
+            const double width = 0.15;
+            return u - (1 - area) * (RampIntegral(u, width) - 0.5 * width * u) / (1 - 0.5 * width);
         }
 
         private float ApplyStopTiming(int segment, float t)
@@ -342,7 +419,7 @@ namespace ModPack.Camera
                 return 0f;
 
             float segmentDelta = GetNodeBlendFov(segment + 1) - GetNodeBlendFov(segment);
-            if (mode == 0 || node <= 0 || node >= _fovs.Count - 1 || _durations[node - 1] == 0)
+            if (mode != 2 || node <= 0 || node >= _fovs.Count - 1 || _durations[node - 1] == 0)
                 return segmentDelta;
 
             float incomingDuration = Math.Max(10, _durations[node - 1]);
@@ -377,7 +454,7 @@ namespace ModPack.Camera
                 return Vector3.Zero;
 
             Vector3 segmentDelta = GetNodeBlendPosition(segment + 1) - GetNodeBlendPosition(segment);
-            if (mode == 0 || node <= 0 || node >= _positions.Count - 1 || _durations[node - 1] == 0)
+            if (mode != 2 || node <= 0 || node >= _positions.Count - 1 || _durations[node - 1] == 0)
                 return segmentDelta;
 
             float incomingDuration = Math.Max(10, _durations[node - 1]);
@@ -457,7 +534,7 @@ namespace ModPack.Camera
                 return Vector3.Zero;
 
             Vector3 segmentDelta = GetNodeBlendDirection(segment + 1) - GetNodeBlendDirection(segment);
-            if (mode == 0 || node <= 0 || node >= _rotations.Count - 1 || _durations[node - 1] == 0)
+            if (mode != 2 || node <= 0 || node >= _rotations.Count - 1 || _durations[node - 1] == 0)
                 return segmentDelta;
 
             float incomingDuration = Math.Max(10, _durations[node - 1]);
@@ -523,7 +600,7 @@ namespace ModPack.Camera
             float segmentStart = GetNodeBlendRoll(segment);
             float segmentEnd = UnwrapAngleNear(GetNodeBlendRoll(segment + 1), segmentStart);
             float segmentDelta = segmentEnd - segmentStart;
-            if (mode == 0 || node <= 0 || node >= _rotations.Count - 1 || _durations[node - 1] == 0)
+            if (mode != 2 || node <= 0 || node >= _rotations.Count - 1 || _durations[node - 1] == 0)
                 return segmentDelta;
 
             float center = GetNodeBlendRoll(node);
@@ -557,7 +634,7 @@ namespace ModPack.Camera
             float segmentEnd = yaw ? GetNodeBlendYaw(segment + 1) : GetNodeBlendPitch(segment + 1);
             segmentEnd = UnwrapAngleNear(segmentEnd, segmentStart);
             float segmentDelta = segmentEnd - segmentStart;
-            if (mode == 0 || node <= 0 || node >= _rotations.Count - 1 || _durations[node - 1] == 0)
+            if (mode != 2 || node <= 0 || node >= _rotations.Count - 1 || _durations[node - 1] == 0)
                 return segmentDelta;
 
             float center = yaw ? GetNodeBlendYaw(node) : GetNodeBlendPitch(node);

@@ -36,6 +36,8 @@ namespace ModPack.Paint
             public List<string> SecondaryColors { get; set; }
             public List<ModelExclusion> Exclusions { get; set; }
             public List<ModelExclusion> DoorModels { get; set; }
+            public List<ModelExclusion> PassengerVehicles { get; set; }
+            public bool LegacyPassengerBikes { get; set; }
             public List<ModelExclusion> PassengerModels { get; set; }
             public List<ModelExclusion> TextureModels { get; set; }
             public List<PresetLiveryModel> LiveryModels { get; set; }
@@ -48,6 +50,10 @@ namespace ModPack.Paint
             public bool RandomPaint { get; set; }
             public bool RandomTextures { get; set; }
             public bool RandomLiveries { get; set; }
+            public bool SpinEntities { get; set; }
+            public bool SpinCounterclockwise { get; set; }
+            public int SpinDegrees { get; set; }
+            public List<PresetShuffleGroup> SpinGroups { get; set; }
             public bool ShuffleEntities { get; set; }
             public bool RandomWeather { get; set; }
             public bool RandomClouds { get; set; }
@@ -83,7 +89,9 @@ namespace ModPack.Paint
         private string _lastPresetCloudName;
         private bool _cloudPreviewActive;
         private PaintPreset _selectedPreset, _draftPreset, _presetRun;
-        private bool _editingDoorModels, _editingPrimaryColors, _editingName;
+        private enum ModelList { Exclusions, Doors, PassengerVehicles }
+        private ModelList _editingModels;
+        private bool _editingPrimaryColors, _editingName;
         private bool _presetMenuDismissed;
         private bool _presetTyping, _presetTypingReady, _presetTextReturnPending;
         private bool _typingReplaceOnInput;
@@ -110,7 +118,7 @@ namespace ModPack.Paint
             _presetPaintMenu = new NativeMenu("Покраска", "Параметры случайной покраски");
             _presetColorsMenu = new NativeMenu("Цвета пресета", "Палитра случайной покраски");
             _presetModelsMenu = new NativeMenu("Модели пресета", "Список моделей");
-            _presetPassengerModelsMenu = new NativeMenu("Пассажиры мотоциклов", "Модели педов пресета");
+            _presetPassengerModelsMenu = new NativeMenu("Пассажиры", "Модели педов пресета");
             _presetTextureModelsMenu = new NativeMenu("Текстуры объектов", "Модели объектов пресета");
             _presetWeatherMenu = new NativeMenu("Погода", "Варианты для случайного выбора");
             _presetCloudMenu = new NativeMenu("Облака", "Варианты для случайного выбора");
@@ -143,7 +151,7 @@ namespace ModPack.Paint
             _presetColorsMenu.Closed += (s, e) => ReturnToPresetMenu(_presetPaintMenu);
             _presetModelsMenu.Closed += (s, e) =>
             {
-                ReturnToPresetMenu(_editingDoorModels ? _presetEditMenu : _presetPaintMenu);
+                ReturnToPresetMenu(_editingModels != ModelList.Exclusions ? _presetEditMenu : _presetPaintMenu);
             };
             _presetPassengerModelsMenu.Closed += (s, e) => ReturnToPresetMenu(_presetEditMenu);
             _presetTextureModelsMenu.Closed += (s, e) => ReturnToPresetMenu(_presetEditMenu);
@@ -218,9 +226,16 @@ namespace ModPack.Paint
             preset.SecondaryColors = NormalizePresetColors(preset.SecondaryColors);
             preset.Exclusions = NormalizeModels(preset.Exclusions);
             preset.DoorModels = NormalizeModels(preset.DoorModels);
+            // Preserve active presets written before vehicle selection existed.
+            if (preset.PassengerVehicles == null && preset.SeatMotorcyclePassengers)
+                preset.LegacyPassengerBikes = true;
+            preset.PassengerVehicles = NormalizeModels(preset.PassengerVehicles);
+            if (preset.PassengerVehicles.Count != 0) preset.LegacyPassengerBikes = false;
             preset.PassengerModels = NormalizeModels(preset.PassengerModels);
             preset.TextureModels = NormalizeModels(preset.TextureModels ?? LegacyTextureModels());
             preset.LiveryModels = NormalizeLiveryModels(preset.LiveryModels);
+            preset.SpinGroups = NormalizeShuffleGroups(preset.SpinGroups);
+            if (Array.IndexOf(SpinSpeeds, preset.SpinDegrees) < 0) preset.SpinDegrees = 90;
             preset.ShuffleGroups = NormalizeShuffleGroups(preset.ShuffleGroups);
             preset.WeatherChoices = NormalizeChoices(preset.WeatherChoices, WeatherOptions);
             preset.CloudChoices = NormalizeChoices(preset.CloudChoices, CloudOptions);
@@ -238,10 +253,19 @@ namespace ModPack.Paint
             foreach (PrefabPlacement placement in placements)
             {
                 if (placement == null || result.Count >= 50 ||
-                    (placement.Kind != "Balls" && placement.Kind != "BowlingBalls" && placement.Kind != "Ramp")) continue;
+                    (placement.Kind != "Portal" && placement.Kind != "Domino" && placement.Kind != "Balls" && placement.Kind != "BowlingBalls" && placement.Kind != "Ramp")) continue;
                 if (float.IsNaN(placement.X) || float.IsNaN(placement.Y) || float.IsNaN(placement.Z) ||
                     float.IsInfinity(placement.X) || float.IsInfinity(placement.Y) || float.IsInfinity(placement.Z)) continue;
-                if (placement.Kind != "Ramp" && (placement.Spacing <= 0f || placement.Radius <= 0f)) continue;
+                if (placement.Kind == "Domino")
+                {
+                    if (placement.DominoModels == null || placement.DominoModels.Count == 0) continue;
+                }
+                else if (placement.Kind == "Portal")
+                {
+                    if (placement.Radius < 2f || placement.Radius > 30f ||
+                        Math.Abs(placement.DirectionX * placement.DirectionX + placement.DirectionY * placement.DirectionY - 1f) > 0.01f) continue;
+                }
+                else if (placement.Kind != "Ramp" && (placement.Spacing <= 0f || placement.Radius <= 0f)) continue;
                 if (float.IsNaN(placement.DirectionX) || float.IsNaN(placement.DirectionY) ||
                     float.IsInfinity(placement.DirectionX) || float.IsInfinity(placement.DirectionY) ||
                     float.IsNaN(placement.Spacing) || float.IsInfinity(placement.Spacing) ||
@@ -309,9 +333,15 @@ namespace ModPack.Paint
                 SecondaryColors = new List<string>(source.SecondaryColors),
                 Exclusions = new List<ModelExclusion>(source.Exclusions),
                 DoorModels = new List<ModelExclusion>(source.DoorModels),
+                PassengerVehicles = new List<ModelExclusion>(source.PassengerVehicles),
+                LegacyPassengerBikes = source.LegacyPassengerBikes,
                 PassengerModels = new List<ModelExclusion>(source.PassengerModels),
                 TextureModels = new List<ModelExclusion>(source.TextureModels),
                 LiveryModels = NormalizeLiveryModels(source.LiveryModels),
+                SpinGroups = CloneShuffleGroups(source.SpinGroups),
+                SpinEntities = source.SpinEntities,
+                SpinCounterclockwise = source.SpinCounterclockwise,
+                SpinDegrees = source.SpinDegrees,
                 ShuffleGroups = CloneShuffleGroups(source.ShuffleGroups),
                 WeatherChoices = new List<string>(source.WeatherChoices),
                 CloudChoices = new List<string>(source.CloudChoices),
@@ -346,9 +376,12 @@ namespace ModPack.Paint
                 SecondaryColors = new List<string>(_settings.EnabledSecondaryRandomColors),
                 Exclusions = new List<ModelExclusion>(_excludedModels),
                 DoorModels = new List<ModelExclusion>(),
+                PassengerVehicles = new List<ModelExclusion>(),
                 PassengerModels = new List<ModelExclusion>(),
                 TextureModels = LegacyTextureModels(),
                 LiveryModels = new List<PresetLiveryModel>(),
+                SpinGroups = new List<PresetShuffleGroup>(),
+                SpinDegrees = 90,
                 ShuffleGroups = new List<PresetShuffleGroup>(),
                 WeatherChoices = new List<string>(WeatherOptions),
                 CloudChoices = new List<string>(CloudOptions),
@@ -514,7 +547,10 @@ namespace ModPack.Paint
             AddEditorLink("~b~  Модели и номера раскрасок", OpenPresetLiveryModels);
             AddPresetToggle("Перемешать выбранные сущности", _draftPreset.ShuffleEntities,
                 value => _draftPreset.ShuffleEntities = value);
-            AddEditorLink("~b~  Списки для перемешивания", OpenPresetShuffleGroups);
+            AddEditorLink("~b~  Списки для перемешивания", () => OpenPresetShuffleGroups(false));
+            AddPresetToggle("Крутящиеся объекты", _draftPreset.SpinEntities,
+                value => _draftPreset.SpinEntities = value);
+            AddEditorLink("~b~  Настройки вращения", () => OpenPresetShuffleGroups(true));
             AddPresetToggle("Случайные текстуры объектов", _draftPreset.RandomTextures,
                 value => _draftPreset.RandomTextures = value);
             AddEditorLink("~b~  Модели объектов для текстур", OpenPresetTextureModels);
@@ -530,10 +566,11 @@ namespace ModPack.Paint
                 () => OpenPresetText(false));
             AddPresetToggle("Открыть двери выбранных моделей", _draftPreset.OpenDoors,
                 value => _draftPreset.OpenDoors = value);
-            AddEditorLink("~b~  Модели для открытия дверей", () => OpenPresetModels(true));
-            AddPresetToggle("Посадить пассажиров на мотоциклы", _draftPreset.SeatMotorcyclePassengers,
+            AddEditorLink("~b~  Модели для открытия дверей", () => OpenPresetModels(ModelList.Doors));
+            AddPresetToggle("Посадить пассажиров в транспорт", _draftPreset.SeatMotorcyclePassengers,
                 value => _draftPreset.SeatMotorcyclePassengers = value);
-            AddEditorLink("~b~  Модели пассажиров мотоциклов", OpenPresetPassengerModels);
+            AddEditorLink("~b~  Модели пассажиров", OpenPresetPassengerModels);
+            AddEditorLink("~b~  Транспорт для пассажиров", () => OpenPresetModels(ModelList.PassengerVehicles));
             AddPresetToggle("Спавнить префабы", _draftPreset.SpawnPrefabs,
                 value => _draftPreset.SpawnPrefabs = value);
             AddEditorLink("~b~  Задать префабы", OpenPresetPrefabs);
@@ -567,7 +604,7 @@ namespace ModPack.Paint
             _presetPaintMenu.Add(speed);
             AddMenuLink(_presetPaintMenu, "~b~Основные цвета", () => OpenPresetColors(true));
             AddMenuLink(_presetPaintMenu, "~b~Вторичные цвета", () => OpenPresetColors(false));
-            AddMenuLink(_presetPaintMenu, "~b~Исключения рандомайзера", () => OpenPresetModels(false));
+            AddMenuLink(_presetPaintMenu, "~b~Исключения рандомайзера", () => OpenPresetModels(ModelList.Exclusions));
         }
 
         private void OpenPresetPrefabs()
@@ -614,7 +651,7 @@ namespace ModPack.Paint
             {
                 int index = i;
                 PrefabPlacement placement = _draftPreset.Prefabs[i];
-                string name = placement.Kind == "Ramp" ? "Горка" :
+                string name = placement.Kind == "Portal" ? "Портал в шар (Ø " + (placement.Radius * 2) + " м)" : placement.Kind == "Domino" ? "Домино из 20 педов" : placement.Kind == "Ramp" ? (placement.TruckRamp ? "Горка для грузовика" : "Горка") :
                     placement.Kind == "BowlingBalls" ? "Стенка боулинговых мячей" : "Стенка мячиков";
                 var item = new NativeItem((i + 1) + ". " + name,
                     "X: " + placement.X.ToString("F1") + "  Y: " + placement.Y.ToString("F1") +
@@ -747,37 +784,65 @@ namespace ModPack.Paint
             AddClearPresetList(_presetColorsMenu, list, RefreshPresetColors);
         }
 
-        private void OpenPresetModels(bool doors)
+        private void OpenPresetModels(ModelList kind)
         {
-            _editingDoorModels = doors;
-            _presetModelsMenu.Name = doors ? "Модели дверей" : "Исключения";
+            _editingModels = kind;
+            _presetModelsMenu.Name = kind == ModelList.PassengerVehicles ? "Транспорт для пассажиров" :
+                kind == ModelList.Doors ? "Модели дверей" : "Исключения";
             RefreshPresetModels();
-            ShowMenu(doors ? _presetEditMenu : _presetPaintMenu, _presetModelsMenu);
+            ShowMenu(kind != ModelList.Exclusions ? _presetEditMenu : _presetPaintMenu, _presetModelsMenu);
         }
 
         private void RefreshPresetModels()
         {
             _presetModelsMenu.Clear();
-            List<ModelExclusion> list = _editingDoorModels ? _draftPreset.DoorModels : _draftPreset.Exclusions;
+            bool passengers = _editingModels == ModelList.PassengerVehicles;
+            List<ModelExclusion> list = passengers ? _draftPreset.PassengerVehicles :
+                _editingModels == ModelList.Doors ? _draftPreset.DoorModels : _draftPreset.Exclusions;
             var add = new NativeItem("Добавить модель под прицелом",
+                passengers ? "Один пассажир в каждый экземпляр модели. Повторное применение заменяет пассажира." :
                 "Наведи камеру Spooner на машину и нажми Enter прямо в этом меню");
             add.Activated += (s, e) =>
             {
                 Vehicle vehicle = IsSpoonerModeActive() ? GetVehiclePlayerIsLookingAt() : null;
+                if (passengers && vehicle == null) vehicle = GetAimedShuffleEntity("Vehicle") as Vehicle;
                 if (vehicle == null || !vehicle.Exists())
                 {
                     GTA.UI.Screen.ShowSubtitle("~y~Наведи камеру Spooner на машину.", 3000);
                     return;
                 }
+                if (passengers && Function.Call<int>(Hash.GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS, vehicle.Handle) < 1)
+                {
+                    GTA.UI.Screen.ShowSubtitle("~y~У транспорта нет пассажирских мест.", 3000);
+                    return;
+                }
                 int hash = vehicle.Model.Hash;
                 if (!list.Exists(model => model.Hash == hash))
                 {
+                    bool legacy = _draftPreset.LegacyPassengerBikes;
                     list.Add(new ModelExclusion(GetVehicleName(vehicle), hash));
-                    CommitPresetEdit();
+                    if (passengers) _draftPreset.LegacyPassengerBikes = false;
+                    if (!CommitPresetEdit())
+                    {
+                        list.RemoveAt(list.Count - 1);
+                        _draftPreset.LegacyPassengerBikes = legacy;
+                    }
                 }
+                else GTA.UI.Screen.ShowSubtitle("Модель уже в списке.", 2000);
                 RefreshPresetModels();
             };
             _presetModelsMenu.Add(add);
+            if (passengers && _draftPreset.LegacyPassengerBikes)
+            {
+                var legacy = new NativeItem("Убрать: все мотоциклы", "Старый пресет. Добавление модели также заменит этот выбор.");
+                legacy.Activated += (s, e) =>
+                {
+                    _draftPreset.LegacyPassengerBikes = false;
+                    if (!CommitPresetEdit()) _draftPreset.LegacyPassengerBikes = true;
+                    RefreshPresetModels();
+                };
+                _presetModelsMenu.Add(legacy);
+            }
             foreach (ModelExclusion model in new List<ModelExclusion>(list))
             {
                 ModelExclusion selected = model;
@@ -1365,6 +1430,7 @@ namespace ModPack.Paint
                 GTA.UI.Screen.ShowSubtitle("~y~Дождись завершения текущего действия.", 3000);
                 return;
             }
+            StopPresetSpin();
             _presetRun = ClonePreset(selected);
             PrefabsPlugin prefabPlugin = PrefabsPlugin.Current;
             if (prefabPlugin != null)
@@ -1439,7 +1505,7 @@ namespace ModPack.Paint
                         break;
                     case PresetStage.PassengersStart:
                         if (_presetRun.SeatMotorcyclePassengers && _presetRun.PassengerModels.Count > 0)
-                            _presetPassengerJobStarted = StartMotorcyclePassengers(_presetRun.PassengerModels, true);
+                            _presetPassengerJobStarted = StartMotorcyclePassengers(_presetRun);
                         _presetStage = PresetStage.PassengersWait;
                         break;
                     case PresetStage.PassengersWait:
@@ -1451,6 +1517,7 @@ namespace ModPack.Paint
                         }
                         break;
                     case PresetStage.Shuffle:
+                        if (_presetRun.SpinEntities) StartPresetSpin(_presetRun);
                         if (_presetRun.ShuffleEntities) ApplyPresetShuffle();
                         _presetStage = PresetStage.Done;
                         break;

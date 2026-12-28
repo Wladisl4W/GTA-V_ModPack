@@ -127,8 +127,16 @@ namespace ModPack.Paint
             return kind == "Ped" ? "Педы" : kind == "Prop" ? "Объекты" : "Машины";
         }
 
-        private void OpenPresetShuffleGroups()
+        private bool _editingSpin;
+        private List<PresetShuffleGroup> EditingEntityGroups
         {
+            get { return _editingSpin ? _draftPreset.SpinGroups : _draftPreset.ShuffleGroups; }
+        }
+
+        private void OpenPresetShuffleGroups(bool spin)
+        {
+            _editingSpin = spin;
+            _presetShuffleMenu.Name = spin ? "Вращение" : "Перемешивание";
             RefreshPresetShuffleGroups();
             ShowMenu(_presetEditMenu, _presetShuffleMenu);
         }
@@ -136,6 +144,7 @@ namespace ModPack.Paint
         private void RefreshPresetShuffleGroups()
         {
             _presetShuffleMenu.Clear();
+            if (_editingSpin) AddSpinSettings(_presetShuffleMenu);
             var create = new NativeItem("~g~Создать список", "Сначала выбери тип сущностей");
             create.Activated += (s, e) =>
             {
@@ -146,15 +155,15 @@ namespace ModPack.Paint
                     var item = new NativeItem(ShuffleKindName(kind));
                     item.Activated += (sender, args) =>
                     {
-                        if (_draftPreset.ShuffleGroups.Count >= 50)
+                        if (EditingEntityGroups.Count >= 50)
                         {
                             GTA.UI.Screen.ShowSubtitle("~y~Достигнут предел списков.", 3000);
                             return;
                         }
                         var group = new PresetShuffleGroup { Id = Guid.NewGuid().ToString("N"),
                             Kind = selectedKind, Members = new List<PresetShuffleMember>() };
-                        _draftPreset.ShuffleGroups.Add(group);
-                        if (!CommitPresetEdit()) { _draftPreset.ShuffleGroups.Remove(group); return; }
+                        EditingEntityGroups.Add(group);
+                        if (!CommitPresetEdit()) { EditingEntityGroups.Remove(group); return; }
                         _editingShuffleGroup = group;
                         RefreshPresetShuffleGroups();
                         RefreshPresetShuffleMembers();
@@ -166,7 +175,7 @@ namespace ModPack.Paint
             };
             _presetShuffleMenu.Add(create);
             int index = 0;
-            foreach (PresetShuffleGroup group in _draftPreset.ShuffleGroups)
+            foreach (PresetShuffleGroup group in EditingEntityGroups)
             {
                 index++;
                 PresetShuffleGroup selected = group;
@@ -218,7 +227,7 @@ namespace ModPack.Paint
                         GTA.UI.Screen.ShowSubtitle("~y~Достигнут предел участников.", 3000);
                         return;
                     }
-                    if (_draftPreset.ShuffleGroups.Exists(other => other.Members.Exists(existing =>
+                    if (EditingEntityGroups.Exists(other => other.Members.Exists(existing =>
                         existing.RuntimeHandle == entity.Handle && existing.RuntimeHandle != 0)))
                     {
                         GTA.UI.Screen.ShowSubtitle("~y~Эта сущность уже выбрана.", 3000);
@@ -256,8 +265,8 @@ namespace ModPack.Paint
             var delete = new NativeItem("~r~Удалить весь список", "Удалить группу с участниками");
             delete.Activated += (s, e) => ConfirmShuffleRemoval("Удалить список?", () =>
             {
-                _draftPreset.ShuffleGroups.Remove(group);
-                if (!CommitPresetEdit()) _draftPreset.ShuffleGroups.Add(group);
+                EditingEntityGroups.Remove(group);
+                if (!CommitPresetEdit()) EditingEntityGroups.Add(group);
                 _editingShuffleGroup = null;
                 RefreshPresetShuffleGroups();
                 ShowMenu(_presetShuffleConfirmMenu, _presetShuffleMenu);
@@ -364,11 +373,11 @@ namespace ModPack.Paint
             return World.GetAllProps() ?? new Prop[0];
         }
 
-        private List<ShuffleParticipant> ResolveShuffleParticipants(PresetShuffleGroup group)
+        private List<ShuffleParticipant> ResolveShuffleParticipants(PresetShuffleGroup group, Entity[] candidates = null, HashSet<int> reserved = null)
         {
             var result = new List<ShuffleParticipant>();
-            var used = new HashSet<int>();
-            Entity[] world = GetShuffleWorldEntities(group.Kind);
+            var used = reserved ?? new HashSet<int>();
+            Entity[] world = candidates ?? GetShuffleWorldEntities(group.Kind);
             foreach (PresetShuffleMember member in group.Members)
             {
                 Entity best = null;
@@ -464,7 +473,11 @@ namespace ModPack.Paint
                 catch (Exception ex) { PluginLog.Error("RainbowPaint: ApplyShuffleGroup", ex); }
             }
             CrashDiagnostics.Event("RainbowPaint", "Preset shuffle moved=" + moved);
-            if (moved > 0) SaveShuffleMemberPositions();
+            if (moved > 0)
+            {
+                RememberSpinPositions();
+                SaveShuffleMemberPositions();
+            }
         }
 
         private void SaveShuffleMemberPositions()

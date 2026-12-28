@@ -32,7 +32,8 @@ namespace ModPack.Paint
             PaintPreset preset = ClonePreset(saved);
             try
             {
-                bool painted = preset.RandomPaint && ApplyQuickPresetPaint(vehicle, preset);
+                // G explicitly requests paint. RandomPaint only gates the full preset run.
+                bool painted = ApplyQuickPresetPaint(vehicle, preset);
                 bool livery = preset.RandomLiveries && ApplyQuickPresetLivery(vehicle, preset);
                 CrashDiagnostics.Event("RainbowPaint", "Quick preset: " + preset.Name +
                     "; painted=" + painted + "; livery=" + livery);

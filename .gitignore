@@ -20,3 +20,4 @@ development/.build/
 /scripts/ReloaderPlugins/Plugins/Misc/Assets/Wildlife/Sounds/
 # CI builds this DLL from source; keep local reference copies out of Git.
 /development/Loader/assets/Reloader.dll
+/scripts/ReloaderPlugins/Plugins/Camera/Tools/CameraCapture.exe

@@ -161,6 +161,7 @@ namespace ModPack.Camera.Services
                 );
                 cp.NodeColors = new List<int>(nodeColors);
                 cp.NodeFovs = new List<int>(_cameraService.SplineCamera.GetNodeFovs());
+                cp.NodeStopTimings = _cameraService.SplineCamera.GetStopTimings();
 
                 string result = PathManager.SavePath(cp);
                 if (result != null)

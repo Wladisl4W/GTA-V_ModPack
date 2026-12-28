@@ -316,6 +316,7 @@ namespace ModPack.Paint
             UpdateObjectTextureVariations();
             UpdateVehicleSwap();
             UpdatePresetRun();
+            TickPresetSpin();
             UpdateMotorcyclePassengers();
 
             // Радуга для всех машин в списке — по времени, не по кадрам
@@ -862,6 +863,7 @@ namespace ModPack.Paint
             if (_swapMenu != null) ModPack.Core.MenuRegistry.Unregister("VehicleSwap", _swapMenu);
             CancelMotorcyclePassengers();
             _presetTyping = _presetTextReturnPending = false;
+            StopPresetSpin();
             _presetRun = null;
             _presetPaintContext = null;
             _presetPaintTargets = null;

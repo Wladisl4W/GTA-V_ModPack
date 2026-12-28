@@ -114,6 +114,7 @@ namespace ModPack.Camera
             catch (Exception ex)
             {
                 Logger.Error(ex, "Error in OnTick");
+                if (_cameraService != null && _cameraService.IsRenderingVideo) _cameraService.CancelRender();
             }
         }
 
@@ -122,6 +123,11 @@ namespace ModPack.Camera
             if (ModPack.Core.MenuTextInput.Active) return;
             try
             {
+                if (_cameraService != null && _cameraService.IsRenderingVideo)
+                {
+                    if (key == Keys.Back) _cameraService.CancelRender();
+                    return;
+                }
                 if (key == Keys.K)
                 {
                     _inputService.ProcessKeyUp(key);

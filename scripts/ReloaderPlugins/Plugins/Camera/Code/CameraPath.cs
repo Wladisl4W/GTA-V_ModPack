@@ -56,6 +56,8 @@ namespace ModPack.Camera
     [Serializable]
     public class CameraPath
     {
+        internal const int CurrentVersion = 3;
+
         public static CameraPath Mix(IList<CameraPath> paths, Random random)
         {
             if (paths == null || paths.Count < 2 || paths.Count > 10)
@@ -86,6 +88,7 @@ namespace ModPack.Camera
                 mixed.NodeInterpolationModes.Add(source.NodeInterpolationModes != null && i < source.NodeInterpolationModes.Count ? source.NodeInterpolationModes[i] : source.InterpolationMode);
                 mixed.NodeColors.Add(source.GetNodeColor(i));
                 mixed.NodeFovs.Add(source.NodeFovs != null && i < source.NodeFovs.Count ? source.NodeFovs[i] : 50);
+                mixed.NodeStopTimings.Add(source.GetStopTiming(i));
             }
             return mixed;
         }
@@ -98,6 +101,7 @@ namespace ModPack.Camera
         public List<int> NodeInterpolationModes { get; set; }
         public List<int> NodeColors { get; set; }
         public List<int> NodeFovs { get; set; }
+        public List<LinearStopTiming> NodeStopTimings { get; set; }
         public int DefaultDuration { get; set; }
         public int Fov { get; set; }
         public float Speed { get; set; }
@@ -111,10 +115,11 @@ namespace ModPack.Camera
             this.NodeInterpolationModes = new List<int>();
             this.NodeColors = new List<int>();
             this.NodeFovs = new List<int>();
+            this.NodeStopTimings = new List<LinearStopTiming>();
             this.DefaultDuration = 5000;
             this.Fov = 50;
             this.Speed = 1.0f;
-            this.Version = 2;
+            this.Version = CurrentVersion;
             this.InterpolationMode = 0;
         }
 
@@ -122,13 +127,14 @@ namespace ModPack.Camera
         {
             if (nodes == null) throw new ArgumentNullException("nodes", "Node list cannot be null");
             this.Name = name;
-            this.Version = 2;
+            this.Version = CurrentVersion;
             this.Positions = new List<Vector3>();
             this.Rotations = new List<Vector3>();
             this.Durations = new List<int>();
             this.NodeInterpolationModes = new List<int>();
             this.NodeColors = new List<int>();
             this.NodeFovs = new List<int>();
+            this.NodeStopTimings = new List<LinearStopTiming>();
             this.DefaultDuration = defaultDuration;
             this.Fov = fov;
             this.Speed = speed;
@@ -146,13 +152,14 @@ namespace ModPack.Camera
         public CameraPath(string name, List<Vector3> positions, List<Vector3> rotations, List<int> durations, List<int> nodeModes, int defaultDuration, int fov, float speed, int interpolationMode)
         {
             this.Name = name;
-            this.Version = 2;
+            this.Version = CurrentVersion;
             this.Positions = (positions != null) ? positions : new List<Vector3>();
             this.Rotations = (rotations != null) ? rotations : new List<Vector3>();
             this.Durations = (durations != null) ? durations : new List<int>();
             this.NodeInterpolationModes = (nodeModes != null) ? new List<int>(nodeModes) : new List<int>();
             this.NodeColors = new List<int>();
             this.NodeFovs = new List<int>();
+            this.NodeStopTimings = new List<LinearStopTiming>();
             this.DefaultDuration = defaultDuration;
             this.Fov = fov;
             this.Speed = speed;
@@ -174,6 +181,12 @@ namespace ModPack.Camera
                 nodes.Add(new Tuple<Vector3, Vector3>(this.Positions[i], this.Rotations[i]));
             }
             return nodes;
+        }
+
+        public LinearStopTiming GetStopTiming(int index)
+        {
+            return NodeStopTimings != null && index >= 0 && index < NodeStopTimings.Count
+                ? NodeStopTimings[index] : new LinearStopTiming();
         }
 
         public int GetNodeColor(int index)

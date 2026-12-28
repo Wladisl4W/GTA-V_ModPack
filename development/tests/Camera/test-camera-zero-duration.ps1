@@ -44,6 +44,11 @@ public static class CameraZeroDurationTests {
         Check(System.Math.Abs(fov - 50f) < 2f, "outgoing FOV starts at cut marker");
         var chain = Make(new[] { 0, 0, 100, 100 }, new[] { 2, 1, 2, 0 });
         Frame(chain, 0, 2);
+        var linearStop = Make(new[] { 0, 0, 100, 100 }, new[] { 3, 3, 3, 3 });
+        Frame(linearStop, 0, 2);
+        Frame(linearStop, 100, 3);
+        Frame(linearStop, 199, 3);
+        Frame(linearStop, 200, 2);
         var ending = Make(new[] { 100, 0, 100 }, new[] { 0, 1, 0 });
         Frame(ending, 100, 2);
         Frame(ending, 200, 0);

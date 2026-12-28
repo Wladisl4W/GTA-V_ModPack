@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.20)
+project(CameraCapture LANGUAGES CXX)
+add_executable(CameraCapture CameraCapture.cpp)
+set_target_properties(CameraCapture PROPERTIES CXX_STANDARD 20 MSVC_RUNTIME_LIBRARY MultiThreaded)
+target_compile_options(CameraCapture PRIVATE /utf-8 /EHsc)
+target_link_libraries(CameraCapture PRIVATE windowsapp d3d11 dwmapi mmdevapi ole32)
+
+add_executable(CameraEncoderTest EXCLUDE_FROM_ALL ../tests/Camera/CameraEncoderTest.cpp)
+set_target_properties(CameraEncoderTest PROPERTIES CXX_STANDARD 20 MSVC_RUNTIME_LIBRARY MultiThreaded)
+target_compile_options(CameraEncoderTest PRIVATE /utf-8 /EHsc)
+target_link_libraries(CameraEncoderTest PRIVATE windowsapp)

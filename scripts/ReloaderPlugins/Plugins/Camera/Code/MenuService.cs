@@ -62,6 +62,9 @@ namespace ModPack.Camera.Services
         private KeyboardState _keyboardState = KeyboardState.None;
         private string _renameTargetPath = "";
 
+        private static readonly string[] NodeModeNames = { "Линейно", "Стоп", "Дуга", "Стоп линейно" };
+        private static readonly object EditCameraTag = new object();
+        private Action _updateStopControls;
         private static readonly string[] NodeColorNames = new string[]
         {
             "Белый", "Жёлтый", "Красный", "Оранжевый", "Зелёный",
@@ -127,8 +130,9 @@ namespace ModPack.Camera.Services
                     RefreshNodeEditorMenu();
                     if (editedNodeIndex >= 0 && editedNodeIndex < _nodeSubMenus.Count)
                     {
-                        _nodeSubMenus[editedNodeIndex].SelectedIndex = 4;
-                        _nodeSubMenus[editedNodeIndex].Visible = true;
+                        var menu = _nodeSubMenus[editedNodeIndex];
+                        menu.SelectedIndex = Math.Max(0, menu.Items.FindIndex(item => item.Tag == EditCameraTag));
+                        menu.Visible = true;
                     }
                     else NodeEditorMenu.Visible = true;
                 }
@@ -157,8 +161,15 @@ namespace ModPack.Camera.Services
             UpdateKeyboardInput();
             FlushSubMenuRemovals();
             if (ActivePool != null) ActivePool.Process();
+            // Apply structural changes after LemonUI finishes processing the list.
+            if (_updateStopControls != null)
+            {
+                var update = _updateStopControls;
+                _updateStopControls = null;
+                update();
+            }
             if (_startItem != null)
-                _startItem.Title = _cameraService.IsPlaybackRunning ? "~r~Остановить воспроизведение" : "~g~Воспроизвести путь";
+                _startItem.Title = _cameraService.IsPlaybackRunning ? "~r~Остановить воспроизведение" : "Воспроизвести путь";
             if (_deletedNode != null && (_cameraService.SplineCamera == null ||
                 _cameraService.SplineCamera.Nodes.Count != _undoNodeCount))
             {
@@ -679,7 +690,7 @@ namespace ModPack.Camera.Services
         {
             MainMenu = new NativeMenu(ModPack.Core.ModuleMenus.Camera.Title, "Пролётки");
 
-            _startItem = new NativeItem("~g~Воспроизвести путь", "");
+            _startItem = new NativeItem("Воспроизвести путь", "Предпросмотр пролётки с выбранной скоростью.");
             _startItem.Activated += (s, e) =>
             {
                 if (_cameraService.IsPlaybackRunning) _cameraService.StopPlayback();
@@ -690,6 +701,15 @@ namespace ModPack.Camera.Services
                 }
             };
             MainMenu.Add(_startItem);
+
+            var render = new NativeItem("~g~Отрендерить пролётку",
+                "Сохранить весь путь со звуком в Видео / GTA V / Camera. Скорость ×1. Оставь GTA активной. Backspace — прервать.");
+            render.AltTitle = "~g~MP4 · 60 FPS";
+            render.Activated += delegate
+            {
+                if (_cameraService.StartRender()) ActivePool.HideAll();
+            };
+            MainMenu.Add(render);
 
             NativeItem randomItem = new NativeItem("~p~Случайная пролётка", "Выбрать пути и собрать новую комбинацию");
             randomItem.Activated += delegate
@@ -722,7 +742,7 @@ namespace ModPack.Camera.Services
             };
             _nodesMenu.Add(_editNodesItem);
 
-            _savePathItem = new NativeItem("~g~Сохранить текущий путь", "");
+            _savePathItem = new NativeItem("Сохранить текущий путь", "Сохранить узлы и настройки пути для дальнейшего редактирования.");
             _savePathItem.Activated += (s, e) =>
             {
                 ActivePool.HideAll();
@@ -748,8 +768,6 @@ namespace ModPack.Camera.Services
             NativeItem blurItem = new NativeItem("~b~Размытие", "Глубина резкости и настройки фокуса");
             blurItem.Activated += delegate { MainMenu.Visible = false; _blurMenu.Visible = true; };
             MainMenu.Add(blurItem);
-
-
         }
 
         private void CreateBlurMenu()
@@ -876,6 +894,72 @@ namespace ModPack.Camera.Services
             NodeEditorMenu = new NativeMenu("Редактор узлов", "Выберите узел");
         }
 
+        private NativeListItem<string> CreateStopPercent(int index, bool entry)
+        {
+            var item = new NativeListItem<string>(entry ? "Вход · торможение" : "Выход · разгон",
+                entry ? "Доля времени перехода от предыдущего узла. 0% — без торможения."
+                      : "Доля времени перехода к следующему узлу. 0% — без разгона.");
+            for (int i = 0; i <= 100; ++i) item.Items.Add(i + "%");
+            var timing = _cameraService.SplineCamera.GetStopTiming(index);
+            item.SelectedIndex = entry ? timing.EntryPercent : timing.ExitPercent;
+            item.ItemChanged += delegate(object sender, ItemChangedEventArgs<string> args)
+            {
+                var spline = _cameraService.SplineCamera;
+                int percent = item.Items.IndexOf(args.Object);
+                if (percent < 0 || spline == null || index >= spline.Nodes.Count) return;
+                var current = spline.GetStopTiming(index);
+                if (entry) current.EntryPercent = percent;
+                else current.ExitPercent = percent;
+                spline.SetStopTiming(index, current);
+                ClearNodeUndo();
+                if (!_cameraService.IsSplineCamActive) return;
+                // Preview the approach for braking, and the departure for acceleration.
+                spline.SetStartNodeIndex(entry ? Math.Max(0, index - 1) : index);
+                spline.RestartInterpolator();
+            };
+            return item;
+        }
+
+        private void AddNodeMode(NativeMenu menu, int index, int mode)
+        {
+            var item = new NativeListItem<string>("Интерполяция",
+                "В режиме «Стоп линейно» можно отдельно настроить торможение и разгон.");
+            item.Items.AddRange(NodeModeNames);
+            item.SelectedIndex = mode;
+            menu.Add(item);
+
+            NativeListItem<string> entry = null, exit = null;
+            Action<bool> showControls = delegate(bool show)
+            {
+                if (show && entry == null)
+                {
+                    entry = CreateStopPercent(index, true);
+                    exit = CreateStopPercent(index, false);
+                    int at = menu.Items.IndexOf(item) + 1;
+                    menu.Add(at, entry);
+                    menu.Add(at + 1, exit);
+                }
+                else if (!show && entry != null)
+                {
+                    menu.Remove(exit);
+                    menu.Remove(entry);
+                    entry = exit = null;
+                }
+            };
+            showControls(mode == (int)NodeInterpMode.LinearStop);
+            item.ItemChanged += delegate(object sender, ItemChangedEventArgs<string> args)
+            {
+                int next = Array.IndexOf(NodeModeNames, args.Object);
+                var spline = _cameraService.SplineCamera;
+                if (next < 0 || spline == null || index >= spline.Nodes.Count) return;
+                spline.SetNodeInterpolationMode(index, next);
+                _updateStopControls = delegate { showControls(next == (int)NodeInterpMode.LinearStop); };
+                ClearNodeUndo();
+                spline.SetStartNodeIndex(index);
+                _cameraService.RestartPlaybackIfActive();
+            };
+        }
+
         public void RefreshNodeEditorMenu()
         {
             try
@@ -909,6 +993,7 @@ namespace ModPack.Camera.Services
                     NodeEditorMenu.Add(undo);
                 }
 
+                var nodeModes = spline.GetNodeInterpolationModes();
                 float totalSec = 0f;
                 for (int i = 0; i < nodeCount; i++)
                 {
@@ -917,9 +1002,9 @@ namespace ModPack.Camera.Services
                         int nodeIndex = i;
                         Vector3 pos = spline.Nodes[i].Item1;
                         int duration = spline.GetDurations()[i];
-                        int nodeMode = (i < spline.GetNodeInterpolationModes().Count) ? spline.GetNodeInterpolationModes()[i] : 0;
+                        int nodeMode = i < nodeModes.Count ? CameraInterpolator.NormalizeMode(nodeModes[i]) : 0;
 
-                        string modeLabel = (nodeMode == 0) ? "Линейно" : (nodeMode == 1) ? "Стоп" : "Дуга";
+                        string modeLabel = NodeModeNames[nodeMode];
                         float durSec = (float)duration / 1000f;
                         totalSec += durSec;
                         string label = "Узел " + (i + 1) + " · " + durSec.ToString("F2") + "с · " + modeLabel;
@@ -955,26 +1040,7 @@ namespace ModPack.Camera.Services
                         };
                         nodeMenu.Add(durItem);
 
-                        // Interpolation mode
-                        NativeListItem<string> modeItem = new NativeListItem<string>("Интерполяция", "Режим движения камеры для узла");
-                        modeItem.Items.Add("Линейно");
-                        modeItem.Items.Add("Плавно с остановкой");
-                        modeItem.Items.Add("Плавно без остановки");
-                        modeItem.SelectedItem = (nodeMode == 0) ? "Линейно" : (nodeMode == 1) ? "Плавно с остановкой" : "Плавно без остановки";
-                        int capturedIndex2 = nodeIndex;
-                        modeItem.ItemChanged += delegate(object sender, ItemChangedEventArgs<string> args)
-                        {
-                            int newMode = (args.Object == "Линейно") ? 0 : (args.Object == "Плавно с остановкой") ? 1 : 2;
-                            var sp = _cameraService.SplineCamera;
-                            if (sp != null)
-                            {
-                                sp.SetNodeInterpolationMode(capturedIndex2, newMode);
-                                ClearNodeUndo();
-                                sp.SetStartNodeIndex(capturedIndex2);
-                                _cameraService.RestartPlaybackIfActive();
-                            }
-                        };
-                        nodeMenu.Add(modeItem);
+                        AddNodeMode(nodeMenu, nodeIndex, nodeMode);
 
                         // Node color
                         int curArgb = _cameraService.SplineCamera.GetNodeColor(nodeIndex);
@@ -1039,6 +1105,7 @@ namespace ModPack.Camera.Services
 
                         // Edit camera of the node
                         NativeItem editCamItem = new NativeItem("~y~Изменить камеру узла", "Свободная камера в позиции узла. Поменяйте ракурс/позицию, ЛКМ — применить и вернуться");
+                        editCamItem.Tag = EditCameraTag;
                         int editCamIndex = nodeIndex;
                         editCamItem.Activated += delegate
                         {

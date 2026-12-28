@@ -208,11 +208,13 @@ namespace ModPack.Camera
     /// Linear = straight line, no smoothing.
     /// SmoothStop = camera eases to a full stop at the node, then eases out.
     /// SmoothNoStop = camera cuts the corner with a smooth Bezier arc, maintaining speed.
+    /// LinearStop = separate braking and acceleration ramps around this marker.
     /// </summary>
     public enum NodeInterpMode
     {
         Linear = 0,
         SmoothStop = 1,
-        SmoothNoStop = 2
+        SmoothNoStop = 2,
+        LinearStop = 3
     }
 }

@@ -14,6 +14,11 @@ namespace ModPack.Camera.Services
         private const int MaxProps = 256;
         private const int RescanMs = 1000;
         private readonly Dictionary<int, Snapshot> _props = new Dictionary<int, Snapshot>();
+        private readonly List<int> _invalid = new List<int>();
+        private int _scanFrame = -1;
+        private Vector3 _scanPosition;
+        internal int ActiveCount { get; private set; }
+        internal float SampleYaw { get; private set; }
         private long _lastScan;
 
         private sealed class Snapshot
@@ -22,11 +27,15 @@ namespace ModPack.Camera.Services
             public int Model;
             public Vector3 Position;
             public Vector3 AppliedRotation;
+            public int LastFrame;
+            public int ProbeTicks;
+            public bool Rotating;
         }
 
         public void Clear()
         {
             _props.Clear();
+            _scanFrame = -1;
             _lastScan = 0;
         }
 
@@ -36,11 +45,32 @@ namespace ModPack.Camera.Services
             long now = Utils.NowMs();
             if (_lastScan == 0 || now - _lastScan >= RescanMs)
             {
-                Scan(cameraPosition);
+                Scan(cameraPosition, -1);
                 _lastScan = now;
             }
+            Apply(cameraPosition, speed, -1);
+        }
 
-            var invalid = new List<int>();
+        // Relative Menyoo tasks add a fixed angle on each script tick.
+        // Let exactly one such increment through per 60 Hz movie sample.
+        // Repeated simulation, streaming and encoder ticks hold the same pose.
+        internal void Render(Vector3 cameraPosition, int frame)
+        {
+            if (_scanFrame < 0 || frame - _scanFrame >= 60 ||
+                (cameraPosition - _scanPosition).LengthSquared() >= 40f * 40f)
+            {
+                Scan(cameraPosition, frame);
+                _scanFrame = frame;
+                _scanPosition = cameraPosition;
+            }
+            Apply(cameraPosition, 1f, frame);
+        }
+
+        private void Apply(Vector3 cameraPosition, float speed, int frame)
+        {
+            _invalid.Clear();
+            ActiveCount = 0;
+            SampleYaw = 0f;
             foreach (KeyValuePair<int, Snapshot> entry in _props)
             {
                 Snapshot state = entry.Value;
@@ -50,7 +80,7 @@ namespace ModPack.Camera.Services
                     (prop.Position - state.Position).LengthSquared() > 0.01f ||
                     (prop.Position - cameraPosition).LengthSquared() > Radius * Radius)
                 {
-                    invalid.Add(entry.Key);
+                    _invalid.Add(entry.Key);
                     continue;
                 }
 
@@ -63,29 +93,49 @@ namespace ModPack.Camera.Services
                     Math.Abs(yawStep) > 12f)
                 {
                     state.AppliedRotation = actual;
+                    state.LastFrame = frame;
                     continue;
                 }
                 if (Math.Abs(pitchStep) < 0.001f && Math.Abs(rollStep) < 0.001f &&
-                    Math.Abs(yawStep) < 0.001f) continue;
-                actual.X = state.AppliedRotation.X + pitchStep * speed;
-                actual.Y = state.AppliedRotation.Y + rollStep * speed;
-                actual.Z = state.AppliedRotation.Z + yawStep * speed;
-                prop.Rotation = actual;
-                state.AppliedRotation = prop.Rotation;
+                    Math.Abs(yawStep) < 0.001f)
+                {
+                    // Discard static scenery after probing it, then rescan periodically.
+                    if (frame >= 0 && !state.Rotating && ++state.ProbeTicks >= 4) _invalid.Add(entry.Key);
+                }
+                else
+                {
+                    state.Rotating = true;
+                    float fraction = frame < 0 ? speed : (state.LastFrame == frame ? 0f : 1f);
+                    state.LastFrame = frame;
+                    if (fraction < 1f)
+                    {
+                        actual.X = state.AppliedRotation.X + pitchStep * fraction;
+                        actual.Y = state.AppliedRotation.Y + rollStep * fraction;
+                        actual.Z = state.AppliedRotation.Z + yawStep * fraction;
+                        prop.Rotation = actual;
+                        actual = prop.Rotation;
+                    }
+                    state.AppliedRotation = actual;
+                }
+                if (state.Rotating && ++ActiveCount == 1) SampleYaw = state.AppliedRotation.Z;
             }
-            foreach (int handle in invalid) _props.Remove(handle);
+            foreach (int handle in _invalid) _props.Remove(handle);
         }
 
-        private void Scan(Vector3 cameraPosition)
+        private void Scan(Vector3 cameraPosition, int frame)
         {
             var nearby = new List<Prop>(World.GetNearbyProps(cameraPosition, Radius));
-            nearby.Sort((a, b) =>
-                (a.Position - cameraPosition).LengthSquared().CompareTo(
-                    (b.Position - cameraPosition).LengthSquared()));
+            // During export most props are discarded after four ticks. Probe
+            // the entire nearby set so dense rows do not hide rotating props
+            // or evict them as their distance ranking changes.
+            if (frame < 0 && nearby.Count > MaxProps)
+                nearby.Sort((a, b) =>
+                    (a.Position - cameraPosition).LengthSquared().CompareTo(
+                        (b.Position - cameraPosition).LengthSquared()));
             var seen = new HashSet<int>();
             foreach (Prop prop in nearby)
             {
-                if (seen.Count >= MaxProps) break;
+                if (frame < 0 && seen.Count >= MaxProps) break;
                 if (prop == null || !prop.Exists() || !prop.IsPositionFrozen ||
                     Function.Call<bool>(Hash.IS_ENTITY_ATTACHED, prop.Handle)) continue;
                 seen.Add(prop.Handle);
@@ -93,7 +143,7 @@ namespace ModPack.Camera.Services
                 _props.Add(prop.Handle, new Snapshot
                 {
                     Prop = prop, Model = prop.Model.Hash,
-                    Position = prop.Position, AppliedRotation = prop.Rotation
+                    Position = prop.Position, AppliedRotation = prop.Rotation, LastFrame = frame
                 });
             }
             var stale = new List<int>();

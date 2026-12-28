@@ -17,7 +17,7 @@ namespace ModPack.Camera
         private static readonly string PathsFolder = ModPack.Core.PluginStorage.CameraPaths();
         private const string JsonExtension = ".json";
         private const string XmlExtension = ".xml";
-        private const int CurrentPathVersion = 2;
+        private const int CurrentPathVersion = CameraPath.CurrentVersion;
         private static readonly XmlSerializer PathXmlSerializer = new XmlSerializer(typeof(CameraPath));
         private static readonly JsonSerializerSettings JsonSettings = new JsonSerializerSettings();
         private static bool _jsonSettingsInitialized = false;
@@ -229,18 +229,18 @@ namespace ModPack.Camera
 
             int originalVersion = path.Version;
             bool legacyPath = originalVersion < 1;
-            bool legacyInterpolationModes = originalVersion < CurrentPathVersion;
             if (path.Positions == null) path.Positions = new List<Vector3>();
             if (path.Rotations == null) path.Rotations = new List<Vector3>();
             if (path.Durations == null) path.Durations = new List<int>();
             if (path.NodeInterpolationModes == null) path.NodeInterpolationModes = new List<int>();
             if (path.NodeColors == null) path.NodeColors = new List<int>();
             if (path.NodeFovs == null) path.NodeFovs = new List<int>();
+            if (path.NodeStopTimings == null) path.NodeStopTimings = new List<LinearStopTiming>();
 
             if (path.Fov <= 0) path.Fov = 50;
             if (path.Speed <= 0) path.Speed = 1.0f;
             if (path.DefaultDuration <= 0) path.DefaultDuration = 5000;
-            path.InterpolationMode = NormalizeInterpolationMode(path.InterpolationMode);
+            path.InterpolationMode = NormalizeInterpolationMode(path.InterpolationMode, originalVersion);
 
             int nodeCount = Math.Min(path.Positions.Count, path.Rotations.Count);
             while (path.Durations.Count < nodeCount)
@@ -264,7 +264,12 @@ namespace ModPack.Camera
             if (path.NodeInterpolationModes.Count > nodeCount)
                 path.NodeInterpolationModes.RemoveRange(nodeCount, path.NodeInterpolationModes.Count - nodeCount);
             for (int i = 0; i < path.NodeInterpolationModes.Count; i++)
-                path.NodeInterpolationModes[i] = NormalizeInterpolationMode(path.NodeInterpolationModes[i], legacyInterpolationModes);
+                path.NodeInterpolationModes[i] = NormalizeInterpolationMode(path.NodeInterpolationModes[i], originalVersion);
+
+            while (path.NodeStopTimings.Count < nodeCount)
+                path.NodeStopTimings.Add(new LinearStopTiming());
+            if (path.NodeStopTimings.Count > nodeCount)
+                path.NodeStopTimings.RemoveRange(nodeCount, path.NodeStopTimings.Count - nodeCount);
 
             while (path.NodeColors.Count < nodeCount)
                 path.NodeColors.Add(Color.White.ToArgb());
@@ -282,16 +287,11 @@ namespace ModPack.Camera
             return path;
         }
 
-        private static int NormalizeInterpolationMode(int mode)
+        private static int NormalizeInterpolationMode(int mode, int version)
         {
-            return NormalizeInterpolationMode(mode, false);
-        }
-
-        private static int NormalizeInterpolationMode(int mode, bool legacyInterpolationModes)
-        {
-            if (legacyInterpolationModes && mode == 2)
-                return 0;
-            return (mode == 0 || mode == 1 || mode == 2) ? mode : 0;
+            // Version 2 already used mode 2 for arcs. Keep these paths intact.
+            if ((version < 2 && mode == 2) || (version < 3 && mode == 3)) return 0;
+            return CameraInterpolator.NormalizeMode(mode);
         }
 
         private static float SnapSpeed(float speed)

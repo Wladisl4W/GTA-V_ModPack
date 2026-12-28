@@ -11,15 +11,21 @@ namespace ModPack.Hub
     public sealed class HubPlugin : IGtaPlugin
     {
         private readonly ObjectPool _pool = new ObjectPool();
-        private NativeMenu _modes, _optimization, _activeChild, _activeParent;
+        private NativeMenu _modes, _optimization, _strikeMenu, _activeChild, _activeParent;
         private NativeMenu _pendingMenu;
         private bool _switching;
+        private readonly ModPack.Misc.StrikeController _strikes = new ModPack.Misc.StrikeController();
 
         public void OnStart()
         {
             _modes = new NativeMenu(ModuleMenus.Misc.Title, "Игровые функции");
             _optimization = new NativeMenu(ModuleMenus.Optimization.Title, "Стриминг и управление миром");
             Add(_modes, "Оружие и физика", "Weapons");
+            _strikeMenu = new NativeMenu("Удары", "Удары и сила отлёта");
+            _strikes.AddTo(_strikeMenu);
+            _pool.Add(_strikeMenu);
+            MenuRegistry.Register("Strikes", _strikeMenu);
+            Add(_modes, "Удары", "Strikes");
             Add(_modes, "Животные", "Wildlife");
             Add(_modes, "Дымовая завеса", "VehicleSmoke");
             Add(_modes, "Случайная покраска своей машины", "QuickPresetPaint");
@@ -102,6 +108,8 @@ namespace ModPack.Hub
                 menu.Visible = true;
             }
             _pool.Process();
+            try { _strikes.Tick(_modes.Visible || _optimization.Visible || _activeChild != null || MenuTextInput.Active); }
+            catch (Exception ex) { PluginLog.Error("Strikes", ex); }
         }
 
         public void OnKeyDown(Keys key)
@@ -141,6 +149,8 @@ namespace ModPack.Hub
 
         public void OnAbort()
         {
+            MenuRegistry.Unregister("Strikes", _strikeMenu);
+            _strikes.Stop();
             _switching = true;
             _pendingMenu = null;
             if (_activeChild != null)
